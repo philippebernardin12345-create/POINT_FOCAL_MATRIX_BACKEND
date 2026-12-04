@@ -76,7 +76,7 @@ set search_path = ''
 as $$
 begin
   if new.sponsor_id is distinct from old.sponsor_id
-     or new.root_user_id is distinct from old.root_user_id
+     or (old.root_user_id is not null and new.root_user_id is distinct from old.root_user_id)
      or new.member_code is distinct from old.member_code then
     raise exception 'MEMBER_GENEALOGY_AND_CODE_ARE_IMMUTABLE';
   end if;

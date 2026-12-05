@@ -14,8 +14,8 @@ The upgrade-reserve gains are routed to the **grandparent sponsor** (the sponsor
 
 The financial calculation library deliberately does not decide addresses. Before any BNB settlement is implemented, a stateful settlement module must resolve and validate, for each upgrade gain:
 
-1. The member who is the beneficiary of that gain.
-2. That member's immutable real sponsor.
+1. The member who occupies the corresponding G position in the matrix (the actual position beneficiary).
+2. The position beneficiary's immutable real sponsor.
 3. The real sponsor's own sponsor (the grandparent recipient).
 4. The destination address for the upgrade amount.
 

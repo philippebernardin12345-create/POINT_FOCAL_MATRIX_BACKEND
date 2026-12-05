@@ -9,7 +9,7 @@
 
 1. MATRIX validates its bearer token with Supabase Auth `getUser(token)`.
 2. MATRIX loads the member profile by the authenticated Supabase user ID. Browser-supplied MATRIX IDs are never accepted.
-3. MATRIX sends the APP bearer token to POINT FOCAL APP `GET /api/auth/me`. APP validates its own JWT and returns the authenticated user's ID and sponsor ID.
+3. MATRIX sends the APP bearer token to POINT FOCAL APP `GET /api/auth/platform-identity`. APP validates its own JWT and returns the authenticated user's ID and sponsor ID.
 4. MATRIX never accepts APP user IDs or sponsor IDs from the browser.
 5. The database trigger is the final authority for matching the sponsor genealogy when changing the link from pending to verified.
 

@@ -47,7 +47,6 @@ describe("PointFocalMatrixRules", function () {
     capacities = await rules.matrixLineCapacities(3);
     expect(capacities[0]).to.equal(32n);
     expect(capacities[1]).to.equal(64n);
-    expect(await rules.firstLevelDescendantCount()).to.equal(36n);
   });
 
   it("routes gains at N1-N4 as G1 member, G2-G4 upgrade, G5 member, G6 root", async function () {

@@ -29,7 +29,7 @@ The test suite checks this invariant for all twelve levels.
 
 ## Safety boundary
 
-This increment does not accept or transfer BNB, select matrix recipients, verify sponsor identity, execute upgrades, or perform root repositioning. Those stateful modules must be specified, implemented, tested, and audited separately before handling real funds.
+This increment does not accept or transfer BNB, resolve matrix beneficiaries, verify sponsor identity, execute upgrades, or perform root repositioning. The confirmed routing rule is documented separately; stateful settlement must be integrated with the authoritative on-chain membership and matrix registry, then tested and audited before handling real funds.
 
 The 0.0002 BNB entry bootstrap-gas amount is separate from the 10% levy.
 

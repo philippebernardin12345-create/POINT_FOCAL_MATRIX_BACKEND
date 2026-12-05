@@ -84,7 +84,7 @@ platformLinkRouter.get("/access", async (req, res) => {
 
     const { data: access, error } = await adminClient
       .from("member_link_access")
-      .select("point_focal_app_link_active, matrix_km_link_active, matrix_ordinary_link_active, matrix_ordinary_link_blocked, platform_link_status")
+      .select("point_focal_app_link_active, point_focal_community_link, matrix_km_link_active, matrix_ordinary_link_active, matrix_ordinary_link_blocked, platform_link_status")
       .eq("matrix_user_id", member.id)
       .maybeSingle();
 
@@ -96,6 +96,7 @@ platformLinkRouter.get("/access", async (req, res) => {
         status: access?.platform_link_status ?? "matrix_only",
         pointFocalAccountLinked: access?.point_focal_app_link_active === true,
         pointFocalCommunityLinkEnabled: access?.point_focal_app_link_active === true,
+        pointFocalCommunityLink: access?.point_focal_community_link ?? null,
         matrixKmLinkEnabled: access?.matrix_km_link_active === true,
         ordinaryMatrixLinkEnabled: access?.matrix_ordinary_link_active === true,
         ordinaryMatrixLinkBlocked: access?.matrix_ordinary_link_blocked === true
@@ -156,9 +157,20 @@ platformLinkRouter.post("/verify", async (req, res) => {
       return;
     }
 
+    const communityLink = appUser.communityLink ?? null;
+    if (communityLink !== null &&
+        (typeof communityLink !== "string" ||
+         !/^https:\/\/pointfocalapp\.com\/register\.html\?ref=[A-Z]{4}[0-9]{4}$/.test(communityLink))) {
+      res.status(502).json({
+        success: false,
+        error: { code: "POINT_FOCAL_LINK_INVALID", message: "POINT FOCAL APP returned an invalid personal community link." }
+      });
+      return;
+    }
+
     const { data: existing, error: existingError } = await adminClient
       .from("platform_account_links")
-      .select("matrix_user_id, point_focal_user_id, link_status")
+      .select("matrix_user_id, point_focal_user_id, link_status, point_focal_community_link")
       .eq("matrix_user_id", member.id)
       .maybeSingle();
 
@@ -181,7 +193,20 @@ platformLinkRouter.post("/verify", async (req, res) => {
     }
 
     if (existing?.link_status === "verified") {
-      res.json({ success: true, data: { status: "verified", alreadyVerified: true } });
+      const { error: linkRefreshError } = await adminClient
+        .from("platform_account_links")
+        .update({ point_focal_community_link: communityLink })
+        .eq("matrix_user_id", member.id)
+        .eq("link_status", "verified");
+      if (linkRefreshError) throw linkRefreshError;
+      res.json({
+        success: true,
+        data: {
+          status: "verified",
+          alreadyVerified: true,
+          pointFocalCommunityLink: communityLink
+        }
+      });
       return;
     }
 
@@ -192,6 +217,7 @@ platformLinkRouter.post("/verify", async (req, res) => {
           matrix_user_id: member.id,
           point_focal_user_id: appUser.id,
           point_focal_sponsor_user_id: appUser.sponsorId,
+          point_focal_community_link: communityLink,
           link_status: "pending"
         });
       if (insertError) {
@@ -207,7 +233,7 @@ platformLinkRouter.post("/verify", async (req, res) => {
     } else {
       const { error: refreshError } = await adminClient
         .from("platform_account_links")
-        .update({ point_focal_sponsor_user_id: appUser.sponsorId })
+        .update({ point_focal_sponsor_user_id: appUser.sponsorId, point_focal_community_link: communityLink })
         .eq("matrix_user_id", member.id)
         .eq("link_status", "pending");
       if (refreshError) throw refreshError;
@@ -237,6 +263,7 @@ platformLinkRouter.post("/verify", async (req, res) => {
       data: {
         status: "verified",
         pointFocalCommunityLinkEnabled: true,
+        pointFocalCommunityLink: communityLink,
         matrixKmLinkEnabled: true,
         ordinaryMatrixLinkEnabled: false
       }

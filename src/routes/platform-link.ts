@@ -86,24 +86,23 @@ platformLinkRouter.get("/access", async (req, res) => {
     const member = await authenticateMatrixMember(req, res);
     if (!member || !adminClient) return;
 
-    const { data: link, error } = await adminClient
-      .from("platform_account_links")
-      .select("link_status, point_focal_user_id, verified_at")
+    const { data: access, error } = await adminClient
+      .from("member_link_access")
+      .select("point_focal_app_link_active, matrix_km_link_active, matrix_ordinary_link_active, matrix_ordinary_link_blocked, platform_link_status")
       .eq("matrix_user_id", member.id)
       .maybeSingle();
 
     if (error) throw error;
 
-    const status = link?.link_status ?? "not_linked";
     res.json({
       success: true,
       data: {
-        status,
-        pointFocalAccountLinked: status === "verified",
-        pointFocalCommunityLinkEnabled: status === "verified",
-        matrixKmLinkEnabled: status === "verified",
-        ordinaryMatrixLinkEnabled: status === "not_linked",
-        verifiedAt: link?.verified_at ?? null
+        status: access?.platform_link_status ?? "matrix_only",
+        pointFocalAccountLinked: access?.point_focal_app_link_active === true,
+        pointFocalCommunityLinkEnabled: access?.point_focal_app_link_active === true,
+        matrixKmLinkEnabled: access?.matrix_km_link_active === true,
+        ordinaryMatrixLinkEnabled: access?.matrix_ordinary_link_active === true,
+        ordinaryMatrixLinkBlocked: access?.matrix_ordinary_link_blocked === true
       }
     });
   } catch (error) {

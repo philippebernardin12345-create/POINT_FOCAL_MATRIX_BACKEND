@@ -179,18 +179,18 @@ platformLinkRouter.post("/verify", async (req, res) => {
 
     if (existingError) throw existingError;
 
-    if (existing && existing.point_focal_user_id !== appUser.id) {
-      res.status(409).json({
-        success: false,
-        error: { code: "MATRIX_ACCOUNT_ALREADY_LINKED", message: "This MATRIX account is already associated with another POINT FOCAL account." }
-      });
-      return;
-    }
-
     if (existing?.link_status === "suspended") {
       res.status(409).json({
         success: false,
         error: { code: "PLATFORM_LINK_SUSPENDED", message: "This association is suspended and requires administrative review." }
+      });
+      return;
+    }
+
+    if (existing && existing.link_status !== "pending" && existing.point_focal_user_id !== appUser.id) {
+      res.status(409).json({
+        success: false,
+        error: { code: "MATRIX_ACCOUNT_ALREADY_LINKED", message: "This MATRIX account is already associated with another POINT FOCAL account." }
       });
       return;
     }
@@ -234,12 +234,29 @@ platformLinkRouter.post("/verify", async (req, res) => {
         throw insertError;
       }
     } else {
+      // A pending association is not yet an immutable identity mapping.
+      // Allow the member to correct the APP account before verification.
+      // Verified and suspended mappings remain protected by both this route
+      // and the database trigger.
       const { error: refreshError } = await adminClient
         .from("platform_account_links")
-        .update({ point_focal_sponsor_user_id: appUser.sponsorId, point_focal_community_link: communityLink })
+        .update({
+          point_focal_user_id: appUser.id,
+          point_focal_sponsor_user_id: appUser.sponsorId,
+          point_focal_community_link: communityLink
+        })
         .eq("matrix_user_id", member.id)
         .eq("link_status", "pending");
-      if (refreshError) throw refreshError;
+      if (refreshError) {
+        if (refreshError.code === "23505") {
+          res.status(409).json({
+            success: false,
+            error: { code: "POINT_FOCAL_ACCOUNT_ALREADY_LINKED", message: "This POINT FOCAL account is already associated with another MATRIX account." }
+          });
+          return;
+        }
+        throw refreshError;
+      }
     }
 
     // The database trigger independently checks that both accounts have the

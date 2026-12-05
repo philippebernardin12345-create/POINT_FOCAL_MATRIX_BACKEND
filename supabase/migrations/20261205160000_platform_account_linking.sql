@@ -156,4 +156,5 @@ comment on view public.member_link_access is
   'Backend-only link policy. A verified dual-platform member has POINT FOCAL APP and MATRIX KM links active and MATRIX ordinary link blocked.';
 
 revoke all on public.member_link_access from public, anon, authenticated;
+grant select on public.member_profiles to service_role;
 grant select on public.member_link_access to service_role;

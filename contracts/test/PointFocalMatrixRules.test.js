@@ -36,9 +36,17 @@ describe("PointFocalMatrixRules", function () {
   });
 
   it("returns the stated two-line capacities for N1, N2 and N3", async function () {
-    expect(await rules.matrixLineCapacities(1)).to.deep.equal([2n, 4n]);
-    expect(await rules.matrixLineCapacities(2)).to.deep.equal([8n, 16n]);
-    expect(await rules.matrixLineCapacities(3)).to.deep.equal([32n, 64n]);
+    let capacities = await rules.matrixLineCapacities(1);
+    expect(capacities[0]).to.equal(2n);
+    expect(capacities[1]).to.equal(4n);
+
+    capacities = await rules.matrixLineCapacities(2);
+    expect(capacities[0]).to.equal(8n);
+    expect(capacities[1]).to.equal(16n);
+
+    capacities = await rules.matrixLineCapacities(3);
+    expect(capacities[0]).to.equal(32n);
+    expect(capacities[1]).to.equal(64n);
     expect(await rules.firstLevelDescendantCount()).to.equal(36n);
   });
 

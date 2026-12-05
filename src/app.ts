@@ -3,6 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import { env } from "./config/env.js";
 import { healthRouter } from "./routes/health.js";
+import { platformLinkRouter } from "./routes/platform-link.js";
 
 export const app = express();
 
@@ -23,6 +24,7 @@ app.get("/", (_req, res) => {
 });
 
 app.use(`${env.API_PREFIX}/health`, healthRouter);
+app.use(`${env.API_PREFIX}/platform-link`, platformLinkRouter);
 
 app.use((_req, res) => {
   res.status(404).json({

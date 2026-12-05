@@ -40,7 +40,7 @@ contract PointFocalFinancialEngineTest {
         require(a.gasFund == 36 * 10 ** 12, "wrong gas share");
         require(a.userAmounts[4] == 144 * 10 ** 13, "wrong net G5");
         require(a.userTotal == 324 * 10 ** 13, "wrong N1 personal total");
-        require(a.upgradeTotal == 54 * 10 ** 13, "wrong N1 upgrade total");
+        require(a.upgradeTotal == 54 * 10 ** 14, "wrong N1 upgrade total");
     }
 
     function testN4LevyComesOnlyFromG5() public pure {

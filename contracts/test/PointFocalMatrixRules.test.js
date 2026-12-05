@@ -1,0 +1,105 @@
+const { expect } = require("chai");
+const { ethers } = require("hardhat");
+
+describe("PointFocalMatrixRules", function () {
+  let rules;
+
+  beforeEach(async function () {
+    const Factory = await ethers.getContractFactory("PointFocalMatrixRulesHarness");
+    rules = await Factory.deploy();
+    await rules.waitForDeployment();
+  });
+
+  it("calculates D1 progression x3 through N4 then x4 through N12", async function () {
+    const expected = [
+      "1800000000000000",
+      "5400000000000000",
+      "16200000000000000",
+      "48600000000000000",
+      "194400000000000000",
+      "777600000000000000",
+      "3110400000000000000",
+      "12441600000000000000",
+      "49766400000000000000",
+      "199065600000000000000",
+      "796262400000000000000",
+      "3185049600000000000000"
+    ];
+
+    for (let level = 1; level <= 12; level++) {
+      expect((await rules.levelDonation(level)).toString()).to.equal(expected[level - 1]);
+    }
+  });
+
+  it("sets the initial total to 0.002 BNB", async function () {
+    expect(await rules.initialEntryAmount()).to.equal(ethers.parseEther("0.002"));
+  });
+
+  it("returns the stated two-line capacities for N1, N2 and N3", async function () {
+    expect(await rules.matrixLineCapacities(1)).to.deep.equal([2n, 4n]);
+    expect(await rules.matrixLineCapacities(2)).to.deep.equal([8n, 16n]);
+    expect(await rules.matrixLineCapacities(3)).to.deep.equal([32n, 64n]);
+    expect(await rules.firstLevelDescendantCount()).to.equal(36n);
+  });
+
+  it("routes gains at N1-N4 as G1 member, G2-G4 upgrade, G5 member, G6 root", async function () {
+    for (let level = 1; level <= 4; level++) {
+      expect(await rules.gainDestination(level, 0)).to.equal(0n);
+      for (let position = 1; position <= 3; position++) {
+        expect(await rules.gainDestination(level, position)).to.equal(1n);
+      }
+      expect(await rules.gainDestination(level, 4)).to.equal(0n);
+      expect(await rules.gainDestination(level, 5)).to.equal(2n);
+    }
+  });
+
+  it("routes gains at N5-N11 as G1 member, G2-G5 upgrade, G6 root", async function () {
+    for (let level = 5; level <= 11; level++) {
+      expect(await rules.gainDestination(level, 0)).to.equal(0n);
+      for (let position = 1; position <= 4; position++) {
+        expect(await rules.gainDestination(level, position)).to.equal(1n);
+      }
+      expect(await rules.gainDestination(level, 5)).to.equal(2n);
+    }
+  });
+
+  it("routes G1-G5 to the member and G6 to root at N12", async function () {
+    for (let position = 0; position <= 4; position++) {
+      expect(await rules.gainDestination(12, position)).to.equal(0n);
+    }
+    expect(await rules.gainDestination(12, 5)).to.equal(2n);
+  });
+
+  it("deducts G5 at N1-N4 and G1 at N5-N12", async function () {
+    for (let level = 1; level <= 4; level++) {
+      expect(await rules.deductionPosition(level)).to.equal(1n);
+    }
+    for (let level = 5; level <= 12; level++) {
+      expect(await rules.deductionPosition(level)).to.equal(0n);
+    }
+  });
+
+  it("splits the deducted amount 90% / 9% / remainder to gas", async function () {
+    const [member, sponsor, gas] = await rules.splitDeductedGain(10000n);
+    expect(member).to.equal(9000n);
+    expect(sponsor).to.equal(900n);
+    expect(gas).to.equal(100n);
+    expect(member + sponsor + gas).to.equal(10000n);
+  });
+
+  it("selects the one-time initial D1 refund recipient by funding mode", async function () {
+    const [member, sponsor, root] = await ethers.getSigners();
+
+    expect(await rules.initialRefundRecipient(0, member.address, sponsor.address, root.address))
+      .to.equal(member.address);
+    expect(await rules.initialRefundRecipient(1, member.address, sponsor.address, root.address))
+      .to.equal(sponsor.address);
+    expect(await rules.initialRefundRecipient(2, member.address, sponsor.address, root.address))
+      .to.equal(root.address);
+  });
+
+  it("rejects invalid levels", async function () {
+    await expect(rules.levelDonation(0)).to.be.revertedWithCustomError(rules, "InvalidLevel");
+    await expect(rules.levelDonation(13)).to.be.revertedWithCustomError(rules, "InvalidLevel");
+  });
+});

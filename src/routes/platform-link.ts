@@ -1,0 +1,255 @@
+import { Router, type Request, type Response } from "express";
+import { createClient } from "@supabase/supabase-js";
+import { env } from "../config/env.js";
+
+export const platformLinkRouter = Router();
+
+const configured = Boolean(
+  env.SUPABASE_URL &&
+  env.SUPABASE_ANON_KEY &&
+  env.SUPABASE_SERVICE_ROLE_KEY &&
+  env.POINT_FOCAL_API_URL
+);
+
+const authClient = configured
+  ? createClient(env.SUPABASE_URL!, env.SUPABASE_ANON_KEY!, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+    })
+  : null;
+
+const adminClient = configured
+  ? createClient(env.SUPABASE_URL!, env.SUPABASE_SERVICE_ROLE_KEY!, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+    })
+  : null;
+
+function bearerToken(req: Request): string | null {
+  const value = req.headers.authorization;
+  if (!value?.startsWith("Bearer ")) return null;
+  return value.slice(7).trim() || null;
+}
+
+async function authenticateMatrixMember(req: Request, res: Response) {
+  if (!configured || !authClient || !adminClient) {
+    res.status(503).json({
+      success: false,
+      error: { code: "PLATFORM_LINK_NOT_CONFIGURED", message: "Account linking is not configured." }
+    });
+    return null;
+  }
+
+  const token = bearerToken(req);
+  if (!token) {
+    res.status(401).json({
+      success: false,
+      error: { code: "MATRIX_AUTH_REQUIRED", message: "A valid MATRIX session is required." }
+    });
+    return null;
+  }
+
+  const { data, error } = await authClient.auth.getUser(token);
+  if (error || !data.user) {
+    res.status(401).json({
+      success: false,
+      error: { code: "MATRIX_SESSION_INVALID", message: "The MATRIX session is invalid or expired." }
+    });
+    return null;
+  }
+
+  const { data: member, error: memberError } = await adminClient
+    .from("member_profiles")
+    .select("id, sponsor_id, account_status")
+    .eq("id", data.user.id)
+    .maybeSingle();
+
+  if (memberError || !member) {
+    res.status(403).json({
+      success: false,
+      error: { code: "MATRIX_MEMBER_NOT_FOUND", message: "No MATRIX member profile is linked to this session." }
+    });
+    return null;
+  }
+
+  if (member.account_status !== "active") {
+    res.status(403).json({
+      success: false,
+      error: { code: "MATRIX_MEMBER_NOT_ACTIVE", message: "Only active MATRIX members can link accounts." }
+    });
+    return null;
+  }
+
+  return member;
+}
+
+platformLinkRouter.get("/access", async (req, res) => {
+  try {
+    const member = await authenticateMatrixMember(req, res);
+    if (!member || !adminClient) return;
+
+    const { data: link, error } = await adminClient
+      .from("platform_account_links")
+      .select("link_status, point_focal_user_id, verified_at")
+      .eq("matrix_user_id", member.id)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    const status = link?.link_status ?? "not_linked";
+    res.json({
+      success: true,
+      data: {
+        status,
+        pointFocalAccountLinked: status === "verified",
+        pointFocalCommunityLinkEnabled: status === "verified",
+        matrixKmLinkEnabled: status === "verified",
+        ordinaryMatrixLinkEnabled: status === "not_linked",
+        verifiedAt: link?.verified_at ?? null
+      }
+    });
+  } catch (error) {
+    console.error("[PlatformLink] Access check failed:", error);
+    res.status(500).json({
+      success: false,
+      error: { code: "PLATFORM_LINK_ACCESS_FAILED", message: "Unable to check platform-link access." }
+    });
+  }
+});
+
+platformLinkRouter.post("/verify", async (req, res) => {
+  try {
+    const member = await authenticateMatrixMember(req, res);
+    if (!member || !adminClient) return;
+
+    const pointFocalAccessToken =
+      typeof req.body?.pointFocalAccessToken === "string"
+        ? req.body.pointFocalAccessToken.trim()
+        : "";
+
+    if (!pointFocalAccessToken || pointFocalAccessToken.length > 8192) {
+      res.status(400).json({
+        success: false,
+        error: { code: "POINT_FOCAL_SESSION_REQUIRED", message: "A valid POINT FOCAL session is required." }
+      });
+      return;
+    }
+
+    // POINT FOCAL APP verifies its own JWT and returns the authenticated user's
+    // database identity and immutable sponsor. Never trust browser-supplied IDs.
+    const appResponse = await fetch(`${env.POINT_FOCAL_API_URL}/auth/me`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${pointFocalAccessToken}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(10000)
+    });
+
+    if (!appResponse.ok) {
+      res.status(401).json({
+        success: false,
+        error: { code: "POINT_FOCAL_SESSION_INVALID", message: "The POINT FOCAL APP session could not be verified." }
+      });
+      return;
+    }
+
+    const appPayload: any = await appResponse.json();
+    const appUser = appPayload?.data;
+    if (appPayload?.success !== true || !appUser?.id ||
+        !(appUser.sponsorId === null || typeof appUser.sponsorId === "string")) {
+      res.status(502).json({
+        success: false,
+        error: { code: "POINT_FOCAL_IDENTITY_UNVERIFIABLE", message: "POINT FOCAL APP did not return a verifiable account identity." }
+      });
+      return;
+    }
+
+    const { data: existing, error: existingError } = await adminClient
+      .from("platform_account_links")
+      .select("matrix_user_id, point_focal_user_id, link_status")
+      .eq("matrix_user_id", member.id)
+      .maybeSingle();
+
+    if (existingError) throw existingError;
+
+    if (existing && existing.point_focal_user_id !== appUser.id) {
+      res.status(409).json({
+        success: false,
+        error: { code: "MATRIX_ACCOUNT_ALREADY_LINKED", message: "This MATRIX account is already associated with another POINT FOCAL account." }
+      });
+      return;
+    }
+
+    if (existing?.link_status === "suspended") {
+      res.status(409).json({
+        success: false,
+        error: { code: "PLATFORM_LINK_SUSPENDED", message: "This association is suspended and requires administrative review." }
+      });
+      return;
+    }
+
+    if (existing?.link_status === "verified") {
+      res.json({ success: true, data: { status: "verified", alreadyVerified: true } });
+      return;
+    }
+
+    if (!existing) {
+      const { error: insertError } = await adminClient
+        .from("platform_account_links")
+        .insert({
+          matrix_user_id: member.id,
+          point_focal_user_id: appUser.id,
+          point_focal_sponsor_user_id: appUser.sponsorId,
+          link_status: "pending"
+        });
+      if (insertError) {
+        if (insertError.code === "23505") {
+          res.status(409).json({
+            success: false,
+            error: { code: "POINT_FOCAL_ACCOUNT_ALREADY_LINKED", message: "This POINT FOCAL account is already associated with another MATRIX account." }
+          });
+          return;
+        }
+        throw insertError;
+      }
+    } else {
+      const { error: refreshError } = await adminClient
+        .from("platform_account_links")
+        .update({ point_focal_sponsor_user_id: appUser.sponsorId })
+        .eq("matrix_user_id", member.id)
+        .eq("link_status", "pending");
+      if (refreshError) throw refreshError;
+    }
+
+    // The database trigger independently checks that both accounts have the
+    // same sponsor mapping before allowing the transition to verified.
+    const { error: verifyError } = await adminClient
+      .from("platform_account_links")
+      .update({ link_status: "verified", verified_at: new Date().toISOString() })
+      .eq("matrix_user_id", member.id)
+      .eq("link_status", "pending");
+
+    if (verifyError) {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: "SPONSOR_MISMATCH_OR_VERIFICATION_FAILED",
+          message: "The two accounts could not be linked. Their sponsor genealogy must match exactly."
+        }
+      });
+      return;
+    }
+
+    res.json({
+      success: true,
+      data: {
+        status: "verified",
+        pointFocalCommunityLinkEnabled: true,
+        matrixKmLinkEnabled: true,
+        ordinaryMatrixLinkEnabled: false
+      }
+    });
+  } catch (error) {
+    console.error("[PlatformLink] Verification failed:", error);
+    res.status(500).json({
+      success: false,
+      error: { code: "PLATFORM_LINK_VERIFICATION_FAILED", message: "Unable to verify the platform association." }
+    });
+  }
+});

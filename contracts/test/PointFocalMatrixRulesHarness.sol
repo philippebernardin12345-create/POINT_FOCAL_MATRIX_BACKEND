@@ -21,10 +21,6 @@ contract PointFocalMatrixRulesHarness {
         return PointFocalMatrixRules.matrixLineCapacities(level);
     }
 
-    function firstLevelDescendantCount() external pure returns (uint256) {
-        return PointFocalMatrixRules.firstLevelDescendantCount();
-    }
-
     function gainDestination(uint8 level, uint8 position)
         external
         pure

@@ -4,7 +4,6 @@ pragma solidity 0.8.28;
 /// @title PointFocalMatrixRules
 /// @notice Pure, deterministic rules for POINT FOCAL MATRIX.
 /// @dev This library deliberately does not implement matrix placement or fund custody.
-///      Those require the final placement/36-descendant routing algorithm to be specified.
 library PointFocalMatrixRules {
     uint8 internal constant MAX_LEVEL = 12;
 

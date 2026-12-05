@@ -28,7 +28,7 @@ The test harness exposes the library's internal pure functions for automated tes
 
 ## Explicitly not implemented
 - Matrix placement and closure
-- The unresolved relationship between N2 capacity (8 + 16 = 24) and the stated 6 × 6 = 36 descendant propagation
+- N2 capacity is fixed at 24 positions: 8 on line 1 + 16 on line 2; no 36-position propagation rule
 - Custody or transfer of funds
 - FIFO gas-buffer automation or keeper integration
 - Registration, eligibility, reactivation, and production payment verification

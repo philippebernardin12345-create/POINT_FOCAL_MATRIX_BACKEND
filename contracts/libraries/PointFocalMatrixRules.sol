@@ -38,7 +38,6 @@ library PointFocalMatrixRules {
     }
 
     error InvalidLevel(uint8 level);
-    error InvalidGainPosition(uint8 position);
 
     /// @notice D1 for the requested level: x3 through N4, then x4.
     function levelDonation(uint8 level) internal pure returns (uint256 amount) {
@@ -64,7 +63,7 @@ library PointFocalMatrixRules {
     {
         if (level == 0 || level > MAX_LEVEL) revert InvalidLevel(level);
 
-        uint256 multiplier = 4 ** (level - 1);
+        uint256 multiplier = uint256(4) ** uint256(level - 1);
         line1 = 2 * multiplier;
         line2 = 4 * multiplier;
     }

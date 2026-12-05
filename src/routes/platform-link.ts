@@ -134,7 +134,7 @@ platformLinkRouter.post("/verify", async (req, res) => {
 
     // POINT FOCAL APP verifies its own JWT and returns the authenticated user's
     // database identity and immutable sponsor. Never trust browser-supplied IDs.
-    const appResponse = await fetch(`${env.POINT_FOCAL_API_URL}/auth/me`, {
+    const appResponse = await fetch(`${env.POINT_FOCAL_API_URL}/auth/platform-identity`, {
       method: "GET",
       headers: { Authorization: `Bearer ${pointFocalAccessToken}`, Accept: "application/json" },
       signal: AbortSignal.timeout(10000)
@@ -151,10 +151,11 @@ platformLinkRouter.post("/verify", async (req, res) => {
     const appPayload: any = await appResponse.json();
     const appUser = appPayload?.data;
     if (appPayload?.success !== true || !appUser?.id ||
-        !(appUser.sponsorId === null || typeof appUser.sponsorId === "string")) {
-      res.status(502).json({
+        !(appUser.sponsorId === null || typeof appUser.sponsorId === "string") ||
+        appUser.status !== "active" || appUser.emailConfirmed !== true) {
+      res.status(403).json({
         success: false,
-        error: { code: "POINT_FOCAL_IDENTITY_UNVERIFIABLE", message: "POINT FOCAL APP did not return a verifiable account identity." }
+        error: { code: "POINT_FOCAL_ACCOUNT_NOT_ELIGIBLE", message: "The POINT FOCAL APP account must be active and its email confirmed." }
       });
       return;
     }

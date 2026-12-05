@@ -16,8 +16,9 @@ create table if not exists public.platform_account_links (
   point_focal_community_link text
     check (
       point_focal_community_link is null
-      or point_focal_community_link ~ '^https://pointfocalapp\\.com/register\\.html\\?ref=[A-Z]{4}[0-9]{4} not null default 'pending'
-    check (link_status in ('pending', 'verified', 'suspended')),
+      or point_focal_community_link ~ '^https://pointfocalapp\.com/register\.html\?ref=[A-Z]{4}[0-9]{4}$'
+    ),
+  link_status text not null default 'pending',
   verified_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),

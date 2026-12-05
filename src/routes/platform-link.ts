@@ -70,13 +70,9 @@ async function authenticateMatrixMember(req: Request, res: Response) {
     return null;
   }
 
-  if (member.account_status !== "active") {
-    res.status(403).json({
-      success: false,
-      error: { code: "MATRIX_MEMBER_NOT_ACTIVE", message: "Only active MATRIX members can link accounts." }
-    });
-    return null;
-  }
+  // Account linking is identity verification only. MATRIX profiles may
+  // legitimately remain pending before any on-chain activity; do not
+  // require financial activation to associate the same sponsor genealogy.
 
   return member;
 }

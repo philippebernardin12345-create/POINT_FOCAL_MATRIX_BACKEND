@@ -27,8 +27,7 @@ library PointFocalFinancialEngine {
     /// @notice Calculates all six gains and their destinations for a member's level.
     /// @dev N1-N4: levy is 10% of G5 only, split 90% sponsor / 10% gas.
     ///      N5-N12: levy is 10% of G1 only, split 90% sponsor / 10% gas.
-    ///      
-    ///      In every level, G6 is reserved for root repositioning.
+    ///      G6 is reserved for root repositioning at every level.
     function quote(uint8 level) internal pure returns (Allocation memory a) {
         if (level < MIN_LEVEL || level > MAX_LEVEL) revert InvalidLevel(level);
 

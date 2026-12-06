@@ -35,11 +35,11 @@ contract PointFocalFinancialEngineTest {
 
         require(a.grossGains[0] == 18 * 10 ** 14, "wrong G1 gross");
         require(a.userAmounts[0] == 18 * 10 ** 14, "G1 must remain untouched");
-        require(a.levy == 36 * 10 ** 13, "wrong N1 levy");
-        require(a.sponsorCommission == 324 * 10 ** 12, "wrong sponsor share");
-        require(a.gasFund == 36 * 10 ** 12, "wrong gas share");
-        require(a.userAmounts[4] == 144 * 10 ** 13, "wrong net G5");
-        require(a.userTotal == 324 * 10 ** 13, "wrong N1 personal total");
+        require(a.levy == 18 * 10 ** 13, "wrong N1 levy");
+        require(a.sponsorCommission == 162 * 10 ** 12, "wrong sponsor share");
+        require(a.gasFund == 18 * 10 ** 12, "wrong gas share");
+        require(a.userAmounts[4] == 162 * 10 ** 13, "wrong net G5");
+        require(a.userTotal == 342 * 10 ** 13, "wrong N1 personal total");
         require(a.upgradeTotal == 54 * 10 ** 14, "wrong N1 upgrade total");
     }
 
@@ -47,9 +47,11 @@ contract PointFocalFinancialEngineTest {
         PointFocalFinancialEngine.Allocation memory a =
             PointFocalFinancialEngine.quote(4);
 
-        require(a.levy == 972 * 10 ** 13, "wrong N4 levy");
+        require(a.levy == 486 * 10 ** 13, "wrong N4 levy");
         require(a.userAmounts[0] == a.levelDonation, "N4 G1 must be untouched");
         require(a.userAmounts[4] == a.levelDonation - a.levy, "wrong N4 net G5");
+        require(a.sponsorCommission == (a.levy * 90) / 100, "wrong N4 sponsor share");
+        require(a.gasFund == (a.levy * 10) / 100, "wrong N4 gas share");
         require(a.upgradeTotal == a.levelDonation * 3, "wrong N4 upgrade total");
     }
 

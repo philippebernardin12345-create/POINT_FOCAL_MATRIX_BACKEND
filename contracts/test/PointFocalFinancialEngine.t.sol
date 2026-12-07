@@ -35,11 +35,11 @@ contract PointFocalFinancialEngineTest {
 
         require(a.grossGains[0] == 18 * 10 ** 14, "wrong G1 gross");
         require(a.userAmounts[0] == 18 * 10 ** 14, "G1 must remain untouched");
-        require(a.levy == 18 * 10 ** 13, "wrong N1 levy");
-        require(a.sponsorCommission == 162 * 10 ** 12, "wrong sponsor share");
-        require(a.gasFund == 18 * 10 ** 12, "wrong gas share");
-        require(a.userAmounts[4] == 162 * 10 ** 13, "wrong net G5");
-        require(a.userTotal == 342 * 10 ** 13, "wrong N1 personal total");
+        require(a.levy == 0.00036 ether, "wrong N1 levy");
+        require(a.sponsorCommission == 0.000324 ether, "wrong sponsor share");
+        require(a.gasFund == 0.000036 ether, "wrong gas share");
+        require(a.userAmounts[4] == 0.00144 ether, "wrong net G5");
+        require(a.userTotal == 0.00324 ether, "wrong N1 personal total");
         require(a.upgradeTotal == 54 * 10 ** 14, "wrong N1 upgrade total");
     }
 
@@ -47,7 +47,7 @@ contract PointFocalFinancialEngineTest {
         PointFocalFinancialEngine.Allocation memory a =
             PointFocalFinancialEngine.quote(4);
 
-        require(a.levy == 486 * 10 ** 13, "wrong N4 levy");
+        require(a.levy == 0.00972 ether, "wrong N4 levy");
         require(a.userAmounts[0] == a.levelDonation, "N4 G1 must be untouched");
         require(a.userAmounts[4] == a.levelDonation - a.levy, "wrong N4 net G5");
         require(a.sponsorCommission == (a.levy * 90) / 100, "wrong N4 sponsor share");
@@ -59,7 +59,9 @@ contract PointFocalFinancialEngineTest {
         PointFocalFinancialEngine.Allocation memory a =
             PointFocalFinancialEngine.quote(5);
 
-        require(a.levy == 1944 * 10 ** 13, "wrong N5 levy");
+        require(a.levy == 0.01944 ether, "wrong N5 levy");
+        require(a.sponsorCommission == 0.017496 ether, "wrong N5 sponsor share");
+        require(a.gasFund == 0.001944 ether, "wrong N5 gas share");
         require(a.userAmounts[0] == a.levelDonation - a.levy, "wrong N5 net G1");
         require(a.upgradeAmounts[1] == a.levelDonation, "G2 altered");
         require(a.upgradeAmounts[2] == a.levelDonation, "G3 altered");

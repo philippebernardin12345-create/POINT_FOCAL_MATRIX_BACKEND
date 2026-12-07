@@ -25,8 +25,8 @@ library PointFocalFinancialEngine {
     error InvalidLevel(uint8 level);
 
     /// @notice Calculates all six gains and their destinations for a member's level.
-    /// @dev N1-N4: levy is 10% of G5 only, split 90% sponsor / 10% gas.
-    ///      N5-N12: levy is 10% of G1 only, split 90% sponsor / 10% gas.
+    /// @dev N1-N4: levy is 10% of G1 + G5, deducted only from G5.
+    ///      N5-N12: levy is 10% of one donation, deducted only from G1.
     ///      G6 is reserved for root repositioning at every level.
     function quote(uint8 level) internal pure returns (Allocation memory a) {
         if (level < MIN_LEVEL || level > MAX_LEVEL) revert InvalidLevel(level);
@@ -45,12 +45,14 @@ library PointFocalFinancialEngine {
 
         a.rootAmount = amount; // G6
 
+        uint256 levyBase = level <= 4 ? amount * 2 : amount;
+        a.sponsorCommission = levyBase * 9 / 100;
+        a.gasFund = levyBase / 100;
+        a.levy = a.sponsorCommission + a.gasFund;
+
         if (level <= 4) {
             // G1 and G5 are personal. A single 10% levy is charged
             // exclusively against G5; G1 remains untouched.
-            a.levy = (amount * 10) / 100;
-            a.sponsorCommission = (a.levy * 90) / 100;
-            a.gasFund = a.levy - a.sponsorCommission;
 
             a.userAmounts[0] = amount;             // G1, untouched
             a.userAmounts[4] = amount - a.levy;    // G5, net
@@ -63,9 +65,6 @@ library PointFocalFinancialEngine {
                 + a.upgradeAmounts[2] + a.upgradeAmounts[3];
         } else {
             // From N5 onward, the levy is charged exclusively against G1.
-            a.levy = (amount * 10) / 100;
-            a.sponsorCommission = (a.levy * 90) / 100;
-            a.gasFund = a.levy - a.sponsorCommission;
             a.userAmounts[0] = amount - a.levy; // G1, net
 
             if (level <= 11) {

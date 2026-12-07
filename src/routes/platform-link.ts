@@ -153,10 +153,10 @@ platformLinkRouter.post("/verify", async (req, res) => {
     const appUser = appPayload?.data;
     if (appPayload?.success !== true || !appUser?.id ||
         !(appUser.sponsorId === null || typeof appUser.sponsorId === "string") ||
-        appUser.status !== "active" || appUser.emailConfirmed !== true) {
+        !["pending", "active"].includes(appUser.status) || appUser.emailConfirmed !== true) {
       res.status(403).json({
         success: false,
-        error: { code: "POINT_FOCAL_ACCOUNT_NOT_ELIGIBLE", message: "The POINT FOCAL APP account must be active and its email confirmed." }
+        error: { code: "POINT_FOCAL_ACCOUNT_NOT_ELIGIBLE", message: "The POINT FOCAL APP account must be pending or active and its email confirmed." }
       });
       return;
     }

@@ -113,6 +113,26 @@ contract PointFocalN1TestnetTest {
         entry.enterN1{value: AMOUNT}(MEMBER, ROOT);
     }
 
+    function testN1AllocationRoutesAllSixDonations() public view {
+        PointFocalN1Testnet.N1Allocation memory a = entry.quoteN1();
+        require(a.personalGains[0] == 0.0018 ether, "G1");
+        require(a.personalGains[4] == 0.00144 ether, "G5 net");
+        require(a.upgrade[1] == 0.0018 ether && a.upgrade[2] == 0.0018 ether &&
+            a.upgrade[3] == 0.0018 ether, "G2 to G4");
+        require(a.repositioning[5] == 0.0018 ether, "G6");
+        require(a.sponsorShare == 0.000324 ether, "sponsor share");
+        require(a.gasShare == 0.000036 ether, "gas share");
+
+        uint256 total = a.sponsorShare + a.gasShare;
+        uint256 upgradeTotal;
+        for (uint256 i = 0; i < 6; ++i) {
+            total += a.personalGains[i] + a.upgrade[i] + a.repositioning[i];
+            upgradeTotal += a.upgrade[i];
+        }
+        require(total == 6 * entry.DONATION(), "unbalanced allocation");
+        require(upgradeTotal == 0.0054 ether, "N2 upgrade amount");
+    }
+
     function testCannotDeployOnMainnet() public {
         vm.chainId(56);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.TestnetOnly.selector, 56));

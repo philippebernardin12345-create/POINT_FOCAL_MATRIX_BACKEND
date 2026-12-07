@@ -8,6 +8,14 @@ contract PointFocalN1Testnet {
     uint256 public constant GAS_SEED = 0.0002 ether;
     uint256 public constant ENTRY_AMOUNT = DONATION + GAS_SEED;
 
+    struct N1Allocation {
+        uint256[6] personalGains;
+        uint256[6] upgrade;
+        uint256[6] repositioning;
+        uint256 sponsorShare;
+        uint256 gasShare;
+    }
+
     address payable public immutable testTreasury;
     address public immutable rootSponsor;
     mapping(address wallet => address sponsor) public realSponsors;
@@ -37,6 +45,20 @@ contract PointFocalN1Testnet {
         testTreasury = treasury;
         rootSponsor = root;
         placementQueue.push(root);
+    }
+
+    /// @notice Shows the N1 distribution without transferring funds.
+    /// @dev The 9% and 1% shares are based on G1 + G5 and deducted from G5.
+    function quoteN1() external pure returns (N1Allocation memory allocation) {
+        uint256 personalGross = DONATION * 2;
+        allocation.sponsorShare = personalGross * 9 / 100;
+        allocation.gasShare = personalGross / 100;
+        allocation.personalGains[0] = DONATION;
+        allocation.personalGains[4] = DONATION - allocation.sponsorShare - allocation.gasShare;
+        allocation.upgrade[1] = DONATION;
+        allocation.upgrade[2] = DONATION;
+        allocation.upgrade[3] = DONATION;
+        allocation.repositioning[5] = DONATION;
     }
 
     /// @param memberReference Opaque reference assigned by the backend to this wallet.

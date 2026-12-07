@@ -170,9 +170,16 @@ contract PointFocalN1TestnetTest {
         vm.prank(TREASURY);
         entry.recordTestGain(member, 2);
 
-        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.MissingSponsorAncestry.selector));
         vm.prank(TREASURY);
         entry.recordTestGain(member, 1);
+
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.MissingSponsorAncestry.selector));
+        vm.prank(TREASURY);
+        entry.recordTestGain(member, 2);
+
+        (uint8 lastGain,, address recipient, uint256 personal, uint256 upgrade,,,) = entry.cycles(member);
+        require(lastGain == 1 && personal == entry.DONATION(), "G1 not recorded");
+        require(recipient == address(0) && upgrade == 0, "unresolved upgrade credited");
     }
 
     function testCannotDeployOnMainnet() public {

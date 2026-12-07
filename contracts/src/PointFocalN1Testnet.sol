@@ -49,6 +49,7 @@ contract PointFocalN1Testnet {
     error N1EntryRequired();
     error UnexpectedGain(uint8 expected, uint8 received);
     error MissingSponsorAncestry();
+    error MissingRealSponsor();
     error N1AlreadySettled();
 
     event N1Entered(address indexed wallet, bytes32 indexed memberReference, address indexed realSponsor, uint256 amount);
@@ -128,7 +129,7 @@ contract PointFocalN1Testnet {
 
         uint8 expected = cycle.lastGain + 1;
         if (gain != expected) revert UnexpectedGain(expected, gain);
-        if (gain == 1) {
+        if (gain == 2) {
             address grandparent = realSponsors[realSponsors[member]];
             if (grandparent == address(0)) revert MissingSponsorAncestry();
             cycle.upgradeRecipient = grandparent;
@@ -140,6 +141,7 @@ contract PointFocalN1Testnet {
         cycle.upgradeCredit += allocation.upgrade[index];
         cycle.rootCredit += allocation.repositioning[index];
         if (gain == 5) {
+            if (realSponsors[member] == address(0)) revert MissingRealSponsor();
             cycle.sponsorCredit = allocation.sponsorShare;
             cycle.gasCredit = allocation.gasShare;
         }

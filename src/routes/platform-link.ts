@@ -84,7 +84,7 @@ platformLinkRouter.get("/access", async (req, res) => {
 
     const { data: access, error } = await adminClient
       .from("member_link_access")
-      .select("point_focal_app_link_active, point_focal_community_link, matrix_km_link_active, matrix_ordinary_link_active, matrix_ordinary_link_blocked, platform_link_status")
+      .select("point_focal_app_link_active, point_focal_community_link, matrix_km_link_active, matrix_km_code, matrix_ordinary_link_active, matrix_ordinary_link_blocked, platform_link_status")
       .eq("matrix_user_id", member.id)
       .maybeSingle();
 
@@ -98,8 +98,8 @@ platformLinkRouter.get("/access", async (req, res) => {
         pointFocalCommunityLinkEnabled: access?.point_focal_app_link_active === true,
         pointFocalCommunityLink: access?.point_focal_community_link ?? null,
         matrixKmLinkEnabled: access?.matrix_km_link_active === true,
-        matrixKmLink: access?.matrix_km_link_active === true && /^[A-F0-9]{8}$/.test(member.member_code)
-          ? `https://matrix.pointfocalapp.com/?ref=${member.member_code}`
+        matrixKmLink: access?.matrix_km_link_active === true && access.matrix_km_code
+          ? `https://matrix.pointfocalapp.com/?km=${access.matrix_km_code}`
           : null,
         ordinaryMatrixLinkEnabled: access?.matrix_ordinary_link_active === true,
         ordinaryMatrixLinkBlocked: access?.matrix_ordinary_link_blocked === true

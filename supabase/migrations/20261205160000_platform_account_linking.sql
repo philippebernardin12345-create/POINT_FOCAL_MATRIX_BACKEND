@@ -20,6 +20,7 @@ create table if not exists public.platform_account_links (
     ),
   link_status text not null default 'pending',
   matrix_ordinary_link_revoked boolean not null default false,
+  matrix_km_code uuid not null unique default gen_random_uuid(),
   verified_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -63,6 +64,10 @@ begin
     return new;
   end if;
 
+  if new.matrix_km_code is distinct from old.matrix_km_code then
+    raise exception 'MATRIX_KM_CODE_IS_IMMUTABLE';
+  end if;
+
   if old.link_status in ('verified', 'suspended')
      and (
        new.matrix_user_id is distinct from old.matrix_user_id
@@ -86,7 +91,8 @@ begin
     select mp.sponsor_id
       into matrix_sponsor_id
     from public.member_profiles mp
-    where mp.id = new.matrix_user_id;
+    where mp.id = new.matrix_user_id
+    for update;
 
     if not found then
       raise exception 'MATRIX_MEMBER_NOT_FOUND';
@@ -152,6 +158,7 @@ select
   mp.id as matrix_user_id,
   coalesce(pal.link_status = 'verified' and pal.point_focal_community_link is not null, false) as point_focal_app_link_active,
   pal.point_focal_community_link,
+  case when pal.link_status = 'verified' then pal.matrix_km_code end as matrix_km_code,
   (pal.link_status = 'verified') as matrix_km_link_active,
   not coalesce(pal.matrix_ordinary_link_revoked, false) as matrix_ordinary_link_active,
   coalesce(pal.matrix_ordinary_link_revoked, false) as matrix_ordinary_link_blocked,
@@ -166,3 +173,146 @@ comment on view public.member_link_access is
 revoke all on public.member_link_access from public, anon, authenticated;
 grant select on public.member_profiles to service_role;
 grant select on public.member_link_access to service_role;
+
+CREATE OR REPLACE FUNCTION private.create_member_profile()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  generated_code text;
+  resolved_sponsor_id uuid;
+  resolved_root_id uuid;
+  supplied_sponsor_code text;
+  supplied_wallet_address text;
+  supplied_km_code text;
+  supplied_wallet_network text;
+begin
+  supplied_wallet_address := trim(coalesce(new.raw_user_meta_data ->> 'wallet_address', ''));
+  if supplied_wallet_address !~ '^0x[0-9A-Fa-f]{40}$' then
+    raise exception 'INVALID_BEP20_WALLET_ADDRESS';
+  end if;
+
+  supplied_wallet_network := coalesce(new.raw_user_meta_data ->> 'wallet_network', 'BEP-20');
+  if supplied_wallet_network <> 'BEP-20' then
+    raise exception 'INVALID_WALLET_NETWORK';
+  end if;
+
+  supplied_sponsor_code := upper(trim(coalesce(new.raw_user_meta_data ->> 'sponsor_code', '')));
+
+  supplied_km_code := lower(trim(coalesce(new.raw_user_meta_data ->> 'matrix_km_code', '')));
+
+  if supplied_km_code <> '' then
+    if supplied_sponsor_code <> '' or supplied_km_code !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}
+    select p.id, coalesce(p.root_user_id, p.id)
+      into resolved_sponsor_id, resolved_root_id
+    from public.member_profiles p
+    where p.member_code = supplied_sponsor_code
+    for update;
+
+    if resolved_sponsor_id is null then
+      raise exception 'INVALID_SPONSOR_CODE';
+    end if;
+
+    if exists (
+      select 1 from public.platform_account_links pal
+      where pal.matrix_user_id = resolved_sponsor_id and pal.matrix_ordinary_link_revoked
+    ) then
+      raise exception 'MATRIX_ORDINARY_LINK_INACTIVE';
+    end if;
+  else
+    select p.id, p.id
+      into resolved_sponsor_id, resolved_root_id
+    from public.member_profiles p
+    where p.id = p.root_user_id
+    order by p.created_at
+    limit 1;
+
+    if resolved_sponsor_id is null then
+      raise exception 'ROOT_ACCOUNT_NOT_CONFIGURED';
+    end if;
+  end if;
+
+  loop
+    generated_code := upper(substr(encode(extensions.gen_random_bytes(5), 'hex'), 1, 8));
+    exit when not exists (
+      select 1 from public.member_profiles p where p.member_code = generated_code
+    );
+  end loop;
+
+  insert into public.member_profiles (
+    id, member_code, display_name, wallet_address, wallet_network, sponsor_id, root_user_id
+  )
+  values (
+    new.id,
+    generated_code,
+    nullif(trim(coalesce(new.raw_user_meta_data ->> 'display_name', '')), ''),
+    supplied_wallet_address,
+    supplied_wallet_network,
+    resolved_sponsor_id,
+    resolved_root_id
+  );
+
+  return new;
+end;
+$function$
+ then
+      raise exception 'INVALID_MATRIX_KM_CODE';
+    end if;
+
+    select p.id, coalesce(p.root_user_id, p.id)
+      into resolved_sponsor_id, resolved_root_id
+    from public.platform_account_links pal
+    join public.member_profiles p on p.id = pal.matrix_user_id
+    where pal.matrix_km_code = supplied_km_code::uuid
+      and pal.link_status = 'verified';
+
+    if resolved_sponsor_id is null then
+      raise exception 'INVALID_MATRIX_KM_CODE';
+    end if;
+  elsif supplied_sponsor_code <> '' then
+    select p.id, coalesce(p.root_user_id, p.id)
+      into resolved_sponsor_id, resolved_root_id
+    from public.member_profiles p
+    where p.member_code = supplied_sponsor_code;
+
+    if resolved_sponsor_id is null then
+      raise exception 'INVALID_SPONSOR_CODE';
+    end if;
+  else
+    select p.id, p.id
+      into resolved_sponsor_id, resolved_root_id
+    from public.member_profiles p
+    where p.id = p.root_user_id
+    order by p.created_at
+    limit 1;
+
+    if resolved_sponsor_id is null then
+      raise exception 'ROOT_ACCOUNT_NOT_CONFIGURED';
+    end if;
+  end if;
+
+  loop
+    generated_code := upper(substr(encode(extensions.gen_random_bytes(5), 'hex'), 1, 8));
+    exit when not exists (
+      select 1 from public.member_profiles p where p.member_code = generated_code
+    );
+  end loop;
+
+  insert into public.member_profiles (
+    id, member_code, display_name, wallet_address, wallet_network, sponsor_id, root_user_id
+  )
+  values (
+    new.id,
+    generated_code,
+    nullif(trim(coalesce(new.raw_user_meta_data ->> 'display_name', '')), ''),
+    supplied_wallet_address,
+    supplied_wallet_network,
+    resolved_sponsor_id,
+    resolved_root_id
+  );
+
+  return new;
+end;
+$function$;

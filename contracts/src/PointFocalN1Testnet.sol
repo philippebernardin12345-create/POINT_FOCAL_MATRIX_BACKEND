@@ -16,6 +16,18 @@ contract PointFocalN1Testnet {
         uint256 gasShare;
     }
 
+    struct N1Cycle {
+        uint8 lastGain;
+        uint8 level;
+        address upgradeRecipient;
+        uint256 personalCredit;
+        uint256 upgradeCredit;
+        uint256 sponsorCredit;
+        uint256 gasCredit;
+        uint256 rootCredit;
+    }
+
+    mapping(address member => N1Cycle) public cycles;
     address payable public immutable testTreasury;
     address public immutable rootSponsor;
     mapping(address wallet => address sponsor) public realSponsors;
@@ -33,10 +45,18 @@ contract PointFocalN1Testnet {
     error AlreadyEntered();
     error SponsorAtCapacity(address sponsor);
     error TransferFailed();
+    error TestOperatorRequired();
+    error N1EntryRequired();
+    error UnexpectedGain(uint8 expected, uint8 received);
+    error MissingSponsorAncestry();
+    error N1AlreadySettled();
 
     event N1Entered(address indexed wallet, bytes32 indexed memberReference, address indexed realSponsor, uint256 amount);
 
     event N1Placed(address indexed wallet, address indexed parent, bool viaFifo);
+
+    event N1GainRecorded(address indexed member, uint8 indexed gain);
+    event N2Reached(address indexed member, address indexed upgradeRecipient, uint256 fundedAmount);
 
     constructor(address payable treasury, address root) {
         if (block.chainid != BSC_TESTNET_CHAIN_ID) revert TestnetOnly(block.chainid);
@@ -49,7 +69,7 @@ contract PointFocalN1Testnet {
 
     /// @notice Shows the N1 distribution without transferring funds.
     /// @dev The 9% and 1% shares are based on G1 + G5 and deducted from G5.
-    function quoteN1() external pure returns (N1Allocation memory allocation) {
+    function quoteN1() public pure returns (N1Allocation memory allocation) {
         uint256 personalGross = DONATION * 2;
         allocation.sponsorShare = personalGross * 9 / 100;
         allocation.gasShare = personalGross / 100;
@@ -85,6 +105,7 @@ contract PointFocalN1Testnet {
         }
 
         entries[msg.sender] = memberReference;
+        cycles[msg.sender].level = 1;
         realSponsors[msg.sender] = realSponsor;
         placementParents[msg.sender] = parent;
         ++directChildren[parent];
@@ -94,5 +115,40 @@ contract PointFocalN1Testnet {
 
         emit N1Entered(msg.sender, memberReference, realSponsor, msg.value);
         emit N1Placed(msg.sender, parent, realSponsor == address(0));
+    }
+
+    /// @notice Records a simulated gain from the test operator. Credits are accounting entries.
+    function recordTestGain(address member, uint8 gain) external {
+        if (block.chainid != BSC_TESTNET_CHAIN_ID) revert TestnetOnly(block.chainid);
+        if (msg.sender != testTreasury) revert TestOperatorRequired();
+
+        N1Cycle storage cycle = cycles[member];
+        if (cycle.level == 0) revert N1EntryRequired();
+        if (cycle.level != 1) revert N1AlreadySettled();
+
+        uint8 expected = cycle.lastGain + 1;
+        if (gain != expected) revert UnexpectedGain(expected, gain);
+        if (gain == 1) {
+            address grandparent = realSponsors[realSponsors[member]];
+            if (grandparent == address(0)) revert MissingSponsorAncestry();
+            cycle.upgradeRecipient = grandparent;
+        }
+
+        N1Allocation memory allocation = quoteN1();
+        uint256 index = gain - 1;
+        cycle.personalCredit += allocation.personalGains[index];
+        cycle.upgradeCredit += allocation.upgrade[index];
+        cycle.rootCredit += allocation.repositioning[index];
+        if (gain == 5) {
+            cycle.sponsorCredit = allocation.sponsorShare;
+            cycle.gasCredit = allocation.gasShare;
+        }
+
+        cycle.lastGain = gain;
+        emit N1GainRecorded(member, gain);
+        if (gain == 6) {
+            cycle.level = 2;
+            emit N2Reached(member, cycle.upgradeRecipient, cycle.upgradeCredit);
+        }
     }
 }

@@ -133,6 +133,48 @@ contract PointFocalN1TestnetTest {
         require(upgradeTotal == 0.0054 ether, "N2 upgrade amount");
     }
 
+    function testSixGainsAdvanceMemberToN2ExactlyOnce() public {
+        address sponsor = address(0x113);
+        address member = address(0x114);
+        enterFrom(sponsor, ROOT);
+        enterFrom(member, sponsor);
+
+        for (uint8 gain = 1; gain <= 5; ++gain) {
+            vm.prank(TREASURY);
+            entry.recordTestGain(member, gain);
+        }
+        (, uint8 interimLevel,,,,,,) = entry.cycles(member);
+        require(interimLevel == 1, "advanced before G6");
+
+        vm.prank(TREASURY);
+        entry.recordTestGain(member, 6);
+
+        (uint8 lastGain, uint8 level, address recipient, uint256 personal, uint256 upgrade,
+            uint256 sponsorPart, uint256 gasPart, uint256 rootPart) = entry.cycles(member);
+        require(lastGain == 6 && level == 2, "N2 not reached");
+        require(recipient == ROOT && upgrade == 0.0054 ether, "wrong upgrade");
+        require(personal == 0.00324 ether && sponsorPart == 0.000324 ether, "wrong split");
+        require(gasPart == 0.000036 ether && rootPart == 0.0018 ether, "wrong gas or root");
+        require(personal + upgrade + sponsorPart + gasPart + rootPart == 6 * entry.DONATION(), "unbalanced cycle");
+
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.N1AlreadySettled.selector));
+        vm.prank(TREASURY);
+        entry.recordTestGain(member, 6);
+    }
+
+    function testSettlementRejectsOutOfOrderAndMissingAncestry() public {
+        address member = address(0x115);
+        enterFrom(member, ROOT);
+
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.UnexpectedGain.selector, 1, 2));
+        vm.prank(TREASURY);
+        entry.recordTestGain(member, 2);
+
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.MissingSponsorAncestry.selector));
+        vm.prank(TREASURY);
+        entry.recordTestGain(member, 1);
+    }
+
     function testCannotDeployOnMainnet() public {
         vm.chainId(56);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.TestnetOnly.selector, 56));

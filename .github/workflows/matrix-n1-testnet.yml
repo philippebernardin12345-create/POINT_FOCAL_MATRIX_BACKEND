@@ -16,6 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: foundry-rs/foundry-toolchain@v1
-      - name: Test N1 entry
+      - name: Test N1 entry and settlement
+        env:
+          FOUNDRY_OPTIMIZER: "true"
         working-directory: contracts
         run: forge test --use 0.8.28 --match-path test/PointFocalN1Testnet.t.sol -vv

@@ -11,6 +11,10 @@ contract PointFocalN1Testnet {
     address payable public immutable testTreasury;
     address public immutable rootSponsor;
     mapping(address wallet => address sponsor) public realSponsors;
+    mapping(address wallet => address parent) public placementParents;
+    mapping(address wallet => uint8 count) public directChildren;
+    address[] private placementQueue;
+    uint256 private nextPlacement;
     mapping(address wallet => bytes32 memberReference) public entries;
 
     error TestnetOnly(uint256 chainId);
@@ -19,9 +23,12 @@ contract PointFocalN1Testnet {
     error InvalidSponsor(address sponsor);
     error IncorrectAmount(uint256 received);
     error AlreadyEntered();
+    error SponsorAtCapacity(address sponsor);
     error TransferFailed();
 
     event N1Entered(address indexed wallet, bytes32 indexed memberReference, address indexed realSponsor, uint256 amount);
+
+    event N1Placed(address indexed wallet, address indexed parent, bool viaFifo);
 
     constructor(address payable treasury, address root) {
         if (block.chainid != BSC_TESTNET_CHAIN_ID) revert TestnetOnly(block.chainid);
@@ -29,25 +36,41 @@ contract PointFocalN1Testnet {
         if (root == address(0) || root == address(this)) revert InvalidSponsor(root);
         testTreasury = treasury;
         rootSponsor = root;
+        placementQueue.push(root);
     }
 
     /// @param memberReference Opaque reference assigned by the backend to this wallet.
+    /// @param realSponsor Personal inviter, or zero to request FIFO placement.
     function enterN1(bytes32 memberReference, address realSponsor) external payable {
         if (block.chainid != BSC_TESTNET_CHAIN_ID) revert TestnetOnly(block.chainid);
         if (memberReference == bytes32(0)) revert InvalidReference();
         if (msg.value != ENTRY_AMOUNT) revert IncorrectAmount(msg.value);
-        if (entries[msg.sender] != bytes32(0)) revert AlreadyEntered();
+        if (msg.sender == rootSponsor || entries[msg.sender] != bytes32(0)) revert AlreadyEntered();
 
-        if (
-            realSponsor == address(0) || realSponsor == msg.sender ||
-            (realSponsor != rootSponsor && entries[realSponsor] == bytes32(0))
-        ) revert InvalidSponsor(realSponsor);
+        address parent;
+        if (realSponsor == address(0)) {
+            while (directChildren[placementQueue[nextPlacement]] == 2) {
+                ++nextPlacement;
+            }
+            parent = placementQueue[nextPlacement];
+        } else {
+            if (
+                realSponsor == msg.sender ||
+                (realSponsor != rootSponsor && entries[realSponsor] == bytes32(0))
+            ) revert InvalidSponsor(realSponsor);
+            if (directChildren[realSponsor] == 2) revert SponsorAtCapacity(realSponsor);
+            parent = realSponsor;
+        }
 
         entries[msg.sender] = memberReference;
         realSponsors[msg.sender] = realSponsor;
+        placementParents[msg.sender] = parent;
+        ++directChildren[parent];
+        placementQueue.push(msg.sender);
         (bool sent,) = testTreasury.call{value: msg.value}("");
         if (!sent) revert TransferFailed();
 
         emit N1Entered(msg.sender, memberReference, realSponsor, msg.value);
+        emit N1Placed(msg.sender, parent, realSponsor == address(0));
     }
 }

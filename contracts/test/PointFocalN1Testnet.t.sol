@@ -6,6 +6,7 @@ import {PointFocalN1Testnet} from "../src/PointFocalN1Testnet.sol";
 interface N1TestVm {
     function chainId(uint256 id) external;
     function deal(address account, uint256 amount) external;
+    function prank(address caller) external;
     function expectRevert(bytes calldata reason) external;
     function expectEmit(bool, bool, bool, bool, address emitter) external;
 }
@@ -77,6 +78,39 @@ contract PointFocalN1TestnetTest {
         address unknown = address(0x1234);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidSponsor.selector, unknown));
         entry.enterN1{value: AMOUNT}(MEMBER, unknown);
+    }
+
+    function enterFrom(address wallet, address sponsor) private {
+        vm.deal(wallet, AMOUNT);
+        vm.prank(wallet);
+        entry.enterN1{value: AMOUNT}(keccak256(abi.encode(wallet)), sponsor);
+    }
+
+    function testDirectInviteConsumesOneOfTwoFifoPositions() public {
+        address first = address(0x101);
+        address second = address(0x102);
+        address third = address(0x103);
+
+        enterFrom(first, ROOT);
+        enterFrom(second, address(0));
+        enterFrom(third, address(0));
+
+        require(entry.directChildren(ROOT) == 2, "root capacity");
+        require(entry.realSponsors(first) == ROOT, "personal sponsor missing");
+        require(entry.realSponsors(second) == address(0), "FIFO changed real sponsor");
+        require(entry.placementParents(second) == ROOT, "oldest place not assigned");
+        require(entry.placementParents(third) == first, "FIFO did not advance");
+    }
+
+    function testTwoDirectInvitationsExcludeSponsorFromFifo() public {
+        address first = address(0x101);
+        enterFrom(first, ROOT);
+        enterFrom(address(0x102), ROOT);
+        enterFrom(address(0x103), address(0));
+
+        require(entry.placementParents(address(0x103)) == first, "full sponsor selected");
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.SponsorAtCapacity.selector, ROOT));
+        entry.enterN1{value: AMOUNT}(MEMBER, ROOT);
     }
 
     function testCannotDeployOnMainnet() public {

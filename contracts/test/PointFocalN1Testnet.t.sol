@@ -19,55 +19,69 @@ contract RejectN1Funds {
 contract PointFocalN1TestnetTest {
     N1TestVm private constant vm = N1TestVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     address payable private constant TREASURY = payable(address(0xBEEF));
+    address private constant ROOT = address(0xCAFE);
     bytes32 private constant MEMBER = keccak256("test-member");
     uint256 private constant AMOUNT = 0.002 ether;
 
     PointFocalN1Testnet private entry;
 
-    event N1Entered(address indexed wallet, bytes32 indexed memberReference, uint256 amount);
+    event N1Entered(address indexed wallet, bytes32 indexed memberReference, address indexed realSponsor, uint256 amount);
 
     function setUp() public {
         vm.chainId(97);
         vm.deal(address(this), 1 ether);
-        entry = new PointFocalN1Testnet(TREASURY);
+        entry = new PointFocalN1Testnet(TREASURY, ROOT);
     }
 
     function testRecordsEntryAndEmitsReceipt() public {
         uint256 beforeBalance = TREASURY.balance;
-        vm.expectEmit(true, true, false, true, address(entry));
-        emit N1Entered(address(this), MEMBER, AMOUNT);
-        entry.enterN1{value: AMOUNT}(MEMBER);
+        vm.expectEmit(true, true, true, true, address(entry));
+        emit N1Entered(address(this), MEMBER, ROOT, AMOUNT);
+        entry.enterN1{value: AMOUNT}(MEMBER, ROOT);
         require(entry.entries(address(this)) == MEMBER, "entry missing");
         require(TREASURY.balance == beforeBalance + AMOUNT, "wrong transfer");
         require(address(entry).balance == 0, "unexpected balance");
+        require(entry.realSponsors(address(this)) == ROOT, "sponsor missing");
     }
 
     function testRejectsIncorrectAmount() public {
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.IncorrectAmount.selector, AMOUNT - 1));
-        entry.enterN1{value: AMOUNT - 1}(MEMBER);
+        entry.enterN1{value: AMOUNT - 1}(MEMBER, ROOT);
     }
 
     function testRejectsDuplicateWallet() public {
-        entry.enterN1{value: AMOUNT}(MEMBER);
+        entry.enterN1{value: AMOUNT}(MEMBER, ROOT);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.AlreadyEntered.selector));
-        entry.enterN1{value: AMOUNT}(keccak256("another-member"));
+        entry.enterN1{value: AMOUNT}(keccak256("another-member"), ROOT);
     }
 
     function testRejectsMissingReference() public {
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidReference.selector));
-        entry.enterN1{value: AMOUNT}(bytes32(0));
+        entry.enterN1{value: AMOUNT}(bytes32(0), ROOT);
     }
 
     function testFailedTransferRollsBackEntry() public {
-        PointFocalN1Testnet rejectingEntry = new PointFocalN1Testnet(payable(address(new RejectN1Funds())));
+        PointFocalN1Testnet rejectingEntry = new PointFocalN1Testnet(payable(address(new RejectN1Funds())), ROOT);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.TransferFailed.selector));
-        rejectingEntry.enterN1{value: AMOUNT}(MEMBER);
+        rejectingEntry.enterN1{value: AMOUNT}(MEMBER, ROOT);
         require(rejectingEntry.entries(address(this)) == bytes32(0), "entry persisted");
+        require(rejectingEntry.realSponsors(address(this)) == address(0), "sponsor persisted");
+    }
+
+    function testRejectsSelfSponsorship() public {
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidSponsor.selector, address(this)));
+        entry.enterN1{value: AMOUNT}(MEMBER, address(this));
+    }
+
+    function testRejectsSponsorWhoHasNotEntered() public {
+        address unknown = address(0x1234);
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidSponsor.selector, unknown));
+        entry.enterN1{value: AMOUNT}(MEMBER, unknown);
     }
 
     function testCannotDeployOnMainnet() public {
         vm.chainId(56);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.TestnetOnly.selector, 56));
-        new PointFocalN1Testnet(TREASURY);
+        new PointFocalN1Testnet(TREASURY, ROOT);
     }
 }

@@ -85,7 +85,10 @@ contract PointFocalFinancialEngineTest {
         PointFocalFinancialEngine.Allocation memory a =
             PointFocalFinancialEngine.quote(12);
 
-        require(a.levy == (a.levelDonation * 10) / 100, "wrong N12 levy");
+        uint256 levyBase = a.levelDonation * 5;
+        require(a.levy == levyBase / 10, "wrong N12 levy");
+        require(a.sponsorCommission == levyBase * 9 / 100, "wrong N12 sponsor share");
+        require(a.gasFund == levyBase / 100, "wrong N12 gas share");
         require(a.userAmounts[0] == a.levelDonation - a.levy, "wrong N12 net G1");
         require(a.userAmounts[1] == a.levelDonation, "N12 G2 not personal");
         require(a.userAmounts[2] == a.levelDonation, "N12 G3 not personal");

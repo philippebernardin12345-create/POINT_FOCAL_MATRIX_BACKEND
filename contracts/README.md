@@ -9,7 +9,7 @@ POINT FOCAL MATRIX financial rules.
 - ×3 progression through N4.
 - ×4 progression from N5 through N12.
 - N1–N4: 10% of G1 + G5 deducted only from G5; G1 remains untouched.
-- N5–N12: 10% levy deducted only from G1; G2–G5 remain reserved for upgrades at N5–N11. At N12, G2–G5 are personal gains without levy.
+- N5–N12: 10% levy deducted only from G1; G2–G5 remain reserved for upgrades at N5–N11. At N12, G1–G5 are personal gains. The levy is based on all five gains and deducted entirely from G1.
 - G6 is always reserved for root repositioning.
 - Levy split: 90% real sponsor / 10% gas fund.
 

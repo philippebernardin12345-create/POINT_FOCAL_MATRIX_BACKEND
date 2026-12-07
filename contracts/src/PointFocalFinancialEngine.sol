@@ -26,7 +26,8 @@ library PointFocalFinancialEngine {
 
     /// @notice Calculates all six gains and their destinations for a member's level.
     /// @dev N1-N4: levy is 10% of G1 + G5, deducted only from G5.
-    ///      N5-N12: levy is 10% of one donation, deducted only from G1.
+    ///      N5-N11: levy is 10% of one donation, deducted only from G1.
+    ///      N12: levy is 10% of five donations, deducted only from G1.
     ///      G6 is reserved for root repositioning at every level.
     function quote(uint8 level) internal pure returns (Allocation memory a) {
         if (level < MIN_LEVEL || level > MAX_LEVEL) revert InvalidLevel(level);
@@ -45,7 +46,9 @@ library PointFocalFinancialEngine {
 
         a.rootAmount = amount; // G6
 
-        uint256 levyBase = level <= 4 ? amount * 2 : amount;
+        uint256 levyBase = amount;
+        if (level <= 4) levyBase = amount * 2;
+        if (level == MAX_LEVEL) levyBase = amount * 5;
         a.sponsorCommission = levyBase * 9 / 100;
         a.gasFund = levyBase / 100;
         a.levy = a.sponsorCommission + a.gasFund;

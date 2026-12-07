@@ -282,10 +282,10 @@ platformLinkRouter.post("/verify", async (req, res) => {
       success: true,
       data: {
         status: "verified",
-        pointFocalCommunityLinkEnabled: true,
+        pointFocalCommunityLinkEnabled: communityLink !== null,
         pointFocalCommunityLink: communityLink,
         matrixKmLinkEnabled: true,
-        ordinaryMatrixLinkEnabled: false
+        ordinaryMatrixLinkEnabled: communityLink === null
       }
     });
   } catch (error) {

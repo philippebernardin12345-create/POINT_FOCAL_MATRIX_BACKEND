@@ -126,6 +126,7 @@ begin
 
   new.matrix_ordinary_link_revoked :=
     old.matrix_ordinary_link_revoked
+    or (new.link_status = 'verified' and new.matrix_ordinary_link_revoked)
     or (new.link_status = 'verified' and new.point_focal_community_link is not null);
   new.updated_at := now();
   return new;

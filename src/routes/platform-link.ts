@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import { createClient } from "@supabase/supabase-js";
 import { env } from "../config/env.js";
@@ -294,5 +295,48 @@ platformLinkRouter.post("/verify", async (req, res) => {
       success: false,
       error: { code: "PLATFORM_LINK_VERIFICATION_FAILED", message: "Unable to verify the platform association." }
     });
+  }
+});
+
+platformLinkRouter.post("/prepare-app-link", async (req, res) => {
+  const secret = env.POINT_FOCAL_LINK_HANDOFF_SECRET;
+  if (!secret || !adminClient) {
+    res.status(503).json({ success: false, code: "HANDOFF_NOT_CONFIGURED" });
+    return;
+  }
+
+  const hash = (value: string) => createHash("sha256").update(value).digest();
+  const provided = bearerToken(req);
+  if (!provided || !timingSafeEqual(hash(provided), hash(secret))) {
+    res.status(401).json({ success: false, code: "HANDOFF_UNAUTHORIZED" });
+    return;
+  }
+
+  const pointFocalUserId = typeof req.body?.pointFocalUserId === "string"
+    ? req.body.pointFocalUserId : "";
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(pointFocalUserId)) {
+    res.status(400).json({ success: false, code: "INVALID_APP_ACCOUNT" });
+    return;
+  }
+
+  try {
+    const { data, error } = await adminClient
+      .from("platform_account_links")
+      .update({ matrix_ordinary_link_revoked: true })
+      .eq("point_focal_user_id", pointFocalUserId)
+      .eq("link_status", "verified")
+      .select("matrix_ordinary_link_revoked")
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!data?.matrix_ordinary_link_revoked) {
+      res.status(409).json({ success: false, code: "VERIFIED_MATRIX_ASSOCIATION_REQUIRED" });
+      return;
+    }
+
+    res.json({ success: true, ordinaryMatrixLinkRevoked: true });
+  } catch (error) {
+    console.error("[PlatformLink] App link handoff failed:", error);
+    res.status(500).json({ success: false, code: "HANDOFF_FAILED" });
   }
 });

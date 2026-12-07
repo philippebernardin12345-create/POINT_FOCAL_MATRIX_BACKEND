@@ -1,0 +1,21 @@
+name: Matrix N1 testnet checks
+
+on:
+  pull_request:
+    paths:
+      - "contracts/src/PointFocalN1Testnet.sol"
+      - "contracts/test/PointFocalN1Testnet.t.sol"
+      - ".github/workflows/matrix-n1-testnet.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  n1-entry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - name: Test N1 entry
+        working-directory: contracts
+        run: forge test --use 0.8.28 --match-path test/PointFocalN1Testnet.t.sol -vv

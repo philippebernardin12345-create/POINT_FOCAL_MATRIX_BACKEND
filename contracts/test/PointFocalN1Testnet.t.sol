@@ -197,6 +197,34 @@ contract PointFocalN1TestnetTest {
         require(lastGain == 6 && level == 2 && upgrade == 0.0054 ether, "line 3 changed N1");
     }
 
+    function testN2HasEightPlusSixteenPositions() public {
+        uint160 base = 0x300;
+        address member = address(base + 1);
+        enterFrom(member, ROOT);
+        for (uint160 node = 2; node <= 31; ++node) {
+            enterFrom(address(base + node), address(base + node / 2));
+        }
+
+        require(entry.line3Occupied(member) + entry.line4Occupied(member) == 24, "wrong N2 capacity");
+        require(entry.line4Occupied(member) == 16, "wrong line 4 count");
+        for (uint160 position = 0; position < 16; ++position) {
+            require(entry.line4Positions(member, position) == address(base + 16 + position), "wrong line 4 position");
+        }
+        (, uint8 level,,, uint256 upgrade,,,) = entry.cycles(member);
+        require(level == 2 && upgrade == 0.0054 ether, "positions changed N1 settlement");
+    }
+
+    function testN2QuoteConservesSixGains() public view {
+        PointFocalN1Testnet.N1Allocation memory a = entry.quoteN2();
+        require(a.personalGains[0] == 0.0054 ether && a.personalGains[4] == 0.00432 ether, "personal gains");
+        require(a.sponsorShare == 0.000972 ether && a.gasShare == 0.000108 ether, "levy split");
+        require(a.repositioning[5] == 0.0054 ether, "root share");
+        uint256 upgrade = a.upgrade[1] + a.upgrade[2] + a.upgrade[3];
+        require(upgrade == 0.0162 ether, "N3 reserve");
+        require(a.personalGains[0] + a.personalGains[4] + a.sponsorShare + a.gasShare +
+            upgrade + a.repositioning[5] == 0.0324 ether, "unbalanced N2");
+    }
+
     function testCannotDeployOnMainnet() public {
         vm.chainId(56);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.TestnetOnly.selector, 56));

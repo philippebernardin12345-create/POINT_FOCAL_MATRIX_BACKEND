@@ -5,6 +5,7 @@ pragma solidity ^0.8.28;
 contract PointFocalN1Testnet {
     uint256 public constant BSC_TESTNET_CHAIN_ID = 97;
     uint256 public constant DONATION = 0.0018 ether;
+    uint256 public constant N2_DONATION = DONATION * 3;
     uint256 public constant GAS_SEED = 0.0002 ether;
     uint256 public constant ENTRY_AMOUNT = DONATION + GAS_SEED;
 
@@ -31,6 +32,8 @@ contract PointFocalN1Testnet {
     mapping(address member => uint8 slot) public placementSlots;
     mapping(address member => address[8] positions) public line3Positions;
     mapping(address member => uint8 count) public line3Occupied;
+    mapping(address member => address[16] positions) public line4Positions;
+    mapping(address member => uint8 count) public line4Occupied;
     mapping(address member => uint8 mask) private occupiedGainSlots;
     mapping(address member => address recipient) public sponsorCreditRecipients;
     struct InvitationProof {
@@ -63,6 +66,7 @@ contract PointFocalN1Testnet {
 
     event N1Placed(address indexed wallet, address indexed parent, bool viaFifo);
     event Line3PositionFilled(address indexed member, uint8 indexed position, address indexed wallet);
+    event Line4PositionFilled(address indexed member, uint8 indexed position, address indexed wallet);
 
     event N1GainRecorded(address indexed member, uint8 indexed gain);
     event N2Reached(address indexed member, address indexed upgradeRecipient, uint256 fundedAmount);
@@ -79,16 +83,24 @@ contract PointFocalN1Testnet {
 
     /// @notice Shows the N1 distribution without transferring funds.
     /// @dev The 9% and 1% shares are based on G1 + G5 and deducted from G5.
-    function quoteN1() public pure returns (N1Allocation memory allocation) {
-        uint256 personalGross = DONATION * 2;
+    function quoteN1() public pure returns (N1Allocation memory) {
+        return quoteLevel(DONATION);
+    }
+
+    function quoteN2() external pure returns (N1Allocation memory) {
+        return quoteLevel(N2_DONATION);
+    }
+
+    function quoteLevel(uint256 donation) private pure returns (N1Allocation memory allocation) {
+        uint256 personalGross = donation * 2;
         allocation.sponsorShare = personalGross * 9 / 100;
         allocation.gasShare = personalGross / 100;
-        allocation.personalGains[0] = DONATION;
-        allocation.personalGains[4] = DONATION - allocation.sponsorShare - allocation.gasShare;
-        allocation.upgrade[1] = DONATION;
-        allocation.upgrade[2] = DONATION;
-        allocation.upgrade[3] = DONATION;
-        allocation.repositioning[5] = DONATION;
+        allocation.personalGains[0] = donation;
+        allocation.personalGains[4] = donation - allocation.sponsorShare - allocation.gasShare;
+        allocation.upgrade[1] = donation;
+        allocation.upgrade[2] = donation;
+        allocation.upgrade[3] = donation;
+        allocation.repositioning[5] = donation;
     }
 
     /// @param memberReference Opaque reference assigned by the backend to this wallet.
@@ -127,18 +139,32 @@ contract PointFocalN1Testnet {
 
         emit N1Entered(msg.sender, memberReference, parent, msg.value);
         emit N1Placed(msg.sender, parent, false);
+        recordAncestors(msg.sender, parent, slot);
+    }
+
+    function recordAncestors(address wallet, address parent, uint8 slot) private {
         recordPlacement(parent, slot);
         address grandparent = placementParents[parent];
-        if (grandparent != address(0)) {
-            recordPlacement(grandparent, 2 + (placementSlots[parent] - 1) * 2 + slot);
-            address ancestor = placementParents[grandparent];
-            if (ancestor != address(0)) {
-                uint8 position = (placementSlots[grandparent] - 1) * 4 + (placementSlots[parent] - 1) * 2 + slot;
-                line3Positions[ancestor][position - 1] = msg.sender;
-                ++line3Occupied[ancestor];
-                emit Line3PositionFilled(ancestor, position, msg.sender);
-            }
-        }
+        if (grandparent == address(0)) return;
+
+        uint8 line2Position = (placementSlots[parent] - 1) * 2 + slot;
+        recordPlacement(grandparent, 2 + line2Position);
+
+        address ancestor = placementParents[grandparent];
+        if (ancestor == address(0)) return;
+
+        uint8 line3Position = (placementSlots[grandparent] - 1) * 4 + line2Position;
+        line3Positions[ancestor][line3Position - 1] = wallet;
+        ++line3Occupied[ancestor];
+        emit Line3PositionFilled(ancestor, line3Position, wallet);
+
+        address line4Owner = placementParents[ancestor];
+        if (line4Owner == address(0)) return;
+
+        uint8 line4Position = (placementSlots[ancestor] - 1) * 8 + line3Position;
+        line4Positions[line4Owner][line4Position - 1] = wallet;
+        ++line4Occupied[line4Owner];
+        emit Line4PositionFilled(line4Owner, line4Position, wallet);
     }
 
     /// @dev Credits are simulated. Early second-line entries wait for preceding slots.

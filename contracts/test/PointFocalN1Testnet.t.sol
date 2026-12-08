@@ -7,6 +7,8 @@ interface N1TestVm {
     function chainId(uint256 id) external;
     function deal(address account, uint256 amount) external;
     function prank(address caller) external;
+    function addr(uint256 privateKey) external returns (address);
+    function sign(uint256 privateKey, bytes32 digest) external returns (uint8, bytes32, bytes32);
     function expectRevert(bytes calldata reason) external;
     function expectEmit(bool, bool, bool, bool, address emitter) external;
 }
@@ -24,6 +26,8 @@ contract PointFocalN1TestnetTest {
     bytes32 private constant MEMBER = keccak256("test-member");
     uint256 private constant AMOUNT = 0.002 ether;
 
+    uint256 private constant SIGNER_KEY = 0x123abc;
+    address private signer;
     PointFocalN1Testnet private entry;
 
     event N1Entered(address indexed wallet, bytes32 indexed memberReference, address indexed realSponsor, uint256 amount);
@@ -31,14 +35,15 @@ contract PointFocalN1TestnetTest {
     function setUp() public {
         vm.chainId(97);
         vm.deal(address(this), 1 ether);
-        entry = new PointFocalN1Testnet(TREASURY, ROOT);
+        signer = vm.addr(SIGNER_KEY);
+        entry = new PointFocalN1Testnet(TREASURY, ROOT, signer);
     }
 
     function testRecordsEntryAndEmitsReceipt() public {
         uint256 beforeBalance = TREASURY.balance;
         vm.expectEmit(true, true, true, true, address(entry));
         emit N1Entered(address(this), MEMBER, ROOT, AMOUNT);
-        entry.enterN1{value: AMOUNT}(MEMBER, ROOT);
+        enterWithInvitation(entry, address(this), MEMBER, ROOT, AMOUNT);
         require(entry.entries(address(this)) == MEMBER, "entry missing");
         require(TREASURY.balance == beforeBalance + AMOUNT, "wrong transfer");
         require(address(entry).balance == 0, "unexpected balance");
@@ -47,48 +52,73 @@ contract PointFocalN1TestnetTest {
 
     function testRejectsIncorrectAmount() public {
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.IncorrectAmount.selector, AMOUNT - 1));
-        entry.enterN1{value: AMOUNT - 1}(MEMBER, ROOT);
+        enterWithInvitation(entry, address(this), MEMBER, ROOT, AMOUNT - 1);
     }
 
     function testRejectsDuplicateWallet() public {
-        entry.enterN1{value: AMOUNT}(MEMBER, ROOT);
-        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.AlreadyEntered.selector));
-        entry.enterN1{value: AMOUNT}(keccak256("another-member"), ROOT);
+        enterWithInvitation(entry, address(this), MEMBER, ROOT, AMOUNT);
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.AlreadyEntered.selector), AMOUNT);
+        enterWithInvitation(entry, address(this), keccak256("another-member"), ROOT, AMOUNT);
     }
 
     function testRejectsMissingReference() public {
-        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidReference.selector));
-        entry.enterN1{value: AMOUNT}(bytes32(0), ROOT);
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidReference.selector), AMOUNT);
+        enterWithInvitation(entry, address(this), bytes32(0), ROOT, AMOUNT);
     }
 
     function testFailedTransferRollsBackEntry() public {
-        PointFocalN1Testnet rejectingEntry = new PointFocalN1Testnet(payable(address(new RejectN1Funds())), ROOT);
+        PointFocalN1Testnet rejectingEntry = new PointFocalN1Testnet(payable(address(new RejectN1Funds())), ROOT, signer);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.TransferFailed.selector));
-        rejectingEntry.enterN1{value: AMOUNT}(MEMBER, ROOT);
+        enterWithInvitation(rejectingEntry, address(this), MEMBER, ROOT, AMOUNT);
         require(rejectingEntry.entries(address(this)) == bytes32(0), "entry persisted");
         require(rejectingEntry.realSponsors(address(this)) == address(0), "sponsor persisted");
     }
 
     function testRejectsSelfSponsorship() public {
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidSponsor.selector, address(this)));
-        entry.enterN1{value: AMOUNT}(MEMBER, address(this));
+        enterWithInvitation(entry, address(this), MEMBER, address(this), AMOUNT);
     }
 
     function testRejectsSponsorWhoHasNotEntered() public {
-        address unknown = address(0x1234);
+        address unknown = address(0x1234, AMOUNT);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidSponsor.selector, unknown));
-        entry.enterN1{value: AMOUNT}(MEMBER, unknown);
+        enterWithInvitation(entry, address(this), MEMBER, unknown, AMOUNT);
     }
 
     function enterFrom(address wallet, address sponsor) private {
         vm.deal(wallet, AMOUNT);
+        enterWithInvitation(entry, wallet, keccak256(abi.encode(wallet)), sponsor, AMOUNT);
+    }
+
+    function makeProof(PointFocalN1Testnet contract_, address wallet, bytes32 memberRef, address sponsor)
+        private returns (PointFocalN1Testnet.InvitationProof memory proof)
+    {
+        proof.deadline = block.timestamp + 1 days;
+        bytes32 payload = keccak256(abi.encode(
+            block.chainid, address(contract_), wallet, memberRef, sponsor, proof.deadline
+        ));
+        bytes32 digest = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", payload));
+        (proof.v, proof.r, proof.s) = vm.sign(SIGNER_KEY, digest);
+    }
+
+    function enterWithInvitation(
+        PointFocalN1Testnet contract_, address wallet, bytes32 memberRef, address sponsor, uint256 amount
+    ) private {
+        PointFocalN1Testnet.InvitationProof memory proof = makeProof(contract_, wallet, memberRef, sponsor);
         vm.prank(wallet);
-        entry.enterN1{value: AMOUNT}(keccak256(abi.encode(wallet)), sponsor);
+        contract_.enterN1{value: amount}(memberRef, sponsor, proof);
+    }
+
+    function testInvitationCannotBeUsedByAnotherWallet() public {
+        PointFocalN1Testnet.InvitationProof memory proof = makeProof(entry, address(0x123), MEMBER, ROOT);
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidInvitationProof.selector));
+        entry.enterN1{value: AMOUNT}(MEMBER, ROOT, proof);
+        require(entry.entries(address(this)) == bytes32(0), "wrong wallet admitted");
     }
 
     function testRequiresInvitedSponsor() public {
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidSponsor.selector, address(0)));
-        entry.enterN1{value: AMOUNT}(MEMBER, address(0));
+        enterWithInvitation(entry, address(this), MEMBER, address(0), AMOUNT);
         require(entry.entries(address(this)) == bytes32(0), "entry without invitation");
     }
 
@@ -96,11 +126,11 @@ contract PointFocalN1TestnetTest {
         enterFrom(address(0x101), ROOT);
         enterFrom(address(0x102), ROOT);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.SponsorAtCapacity.selector, ROOT));
-        entry.enterN1{value: AMOUNT}(MEMBER, ROOT);
+        enterWithInvitation(entry, address(this), MEMBER, ROOT, AMOUNT);
     }
 
     function testN1AllocationRoutesAllSixDonations() public view {
-        PointFocalN1Testnet.N1Allocation memory a = entry.quoteN1();
+        PointFocalN1Testnet.N1Allocation memory a = entry.quoteN1(, AMOUNT);
         require(a.personalGains[0] == 0.0018 ether, "G1");
         require(a.personalGains[4] == 0.00144 ether, "G5 net");
         require(a.upgrade[1] == 0.0018 ether && a.upgrade[2] == 0.0018 ether &&
@@ -172,6 +202,6 @@ contract PointFocalN1TestnetTest {
     function testCannotDeployOnMainnet() public {
         vm.chainId(56);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.TestnetOnly.selector, 56));
-        new PointFocalN1Testnet(TREASURY, ROOT);
+        new PointFocalN1Testnet(TREASURY, ROOT, signer);
     }
 }

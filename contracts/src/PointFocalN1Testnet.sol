@@ -29,6 +29,14 @@ contract PointFocalN1Testnet {
 
     mapping(address member => N1Cycle) public cycles;
     mapping(address member => address recipient) public sponsorCreditRecipients;
+    struct InvitationProof {
+        uint256 deadline;
+        uint8 v;
+        bytes32 r;
+        bytes32 s;
+    }
+
+    address public immutable invitationSigner;
     address payable public immutable testTreasury;
     address public immutable rootSponsor;
     mapping(address wallet => address sponsor) public realSponsors;
@@ -39,6 +47,8 @@ contract PointFocalN1Testnet {
     error TestnetOnly(uint256 chainId);
     error InvalidTreasury();
     error InvalidReference();
+    error InvalidInvitationSigner();
+    error InvalidInvitationProof();
     error InvalidSponsor(address sponsor);
     error IncorrectAmount(uint256 received);
     error AlreadyEntered();
@@ -56,10 +66,12 @@ contract PointFocalN1Testnet {
     event N1GainRecorded(address indexed member, uint8 indexed gain);
     event N2Reached(address indexed member, address indexed upgradeRecipient, uint256 fundedAmount);
 
-    constructor(address payable treasury, address root) {
+    constructor(address payable treasury, address root, address signer) {
         if (block.chainid != BSC_TESTNET_CHAIN_ID) revert TestnetOnly(block.chainid);
         if (treasury == address(0) || treasury == address(this)) revert InvalidTreasury();
         if (root == address(0) || root == address(this)) revert InvalidSponsor(root);
+        if (signer == address(0)) revert InvalidInvitationSigner();
+        invitationSigner = signer;
         testTreasury = treasury;
         rootSponsor = root;
     }
@@ -80,7 +92,8 @@ contract PointFocalN1Testnet {
 
     /// @param memberReference Opaque reference assigned by the backend to this wallet.
     /// @param invitedBy The sponsor resolved from a valid invitation.
-    function enterN1(bytes32 memberReference, address invitedBy) external payable {
+    /// @param proof Signed authorization issued after the invitation is validated.
+    function enterN1(bytes32 memberReference, address invitedBy, InvitationProof calldata proof) external payable {
         if (block.chainid != BSC_TESTNET_CHAIN_ID) revert TestnetOnly(block.chainid);
         if (memberReference == bytes32(0)) revert InvalidReference();
         if (msg.value != ENTRY_AMOUNT) revert IncorrectAmount(msg.value);
@@ -92,6 +105,15 @@ contract PointFocalN1Testnet {
             revert InvalidSponsor(parent);
         }
         if (directChildren[parent] == 2) revert SponsorAtCapacity(parent);
+
+        bytes32 payload = keccak256(abi.encode(
+            block.chainid, address(this), msg.sender, memberReference, invitedBy, proof.deadline
+        ));
+        bytes32 digest = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", payload));
+        if (proof.deadline < block.timestamp ||
+            ecrecover(digest, proof.v, proof.r, proof.s) != invitationSigner) {
+            revert InvalidInvitationProof();
+        }
 
         entries[msg.sender] = memberReference;
         cycles[msg.sender].level = 1;

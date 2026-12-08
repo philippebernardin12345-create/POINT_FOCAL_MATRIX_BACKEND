@@ -4,8 +4,8 @@
 
 The upgrade-reserve gains are routed to the **grandparent sponsor** (the sponsor of the beneficiary's real sponsor) of the member who is the beneficiary of the corresponding gain:
 
-- N1–N4: G2, G3 and G4.
-- N5–N11: G2, G3, G4 and G5.
+- N1–N3: G2, G3 and G4.
+- N4–N11: G2, G3, G4 and G5.
 - N12: no upgrade reserve; G2–G5 are personal gains.
 - G6 remains reserved for root repositioning at every level.
 - The separate 10% levy is split 90% to the beneficiary's real sponsor and 10% to the gas fund.
@@ -23,9 +23,9 @@ The resolver must use the canonical on-chain membership/sponsorship registry. A 
 
 ## Accounting and settlement constraints
 
-- G2–G4 (and G5 from N5 to N11) remain upgrade-designated amounts; they are not personal withdrawals.
+- G2–G4 (and G5 from N4 to N11) remain upgrade-designated amounts; they are not personal withdrawals.
 - N12 has no upgrade-designated amounts.
-- Levy source by level: N1–N4, 10% of G1 + G5 deducted only from G5; N5–N11, 10% of one donation deducted only from G1; N12, 10% of G1–G5 deducted only from G1. In both periods, 90% of the levy goes to the beneficiary's immutable real sponsor and 10% to the gas fund. The real-sponsor levy commission is separate from the grandparent upgrade routing.
+- Levy source by level: N1–N3, 10% of G1 + G5 deducted only from G5; N4–N11, 10% of one donation deducted only from G1; N12, 10% of G1–G5 deducted only from G1. In both periods, 90% of the levy goes to the beneficiary's immutable real sponsor and 10% to the gas fund. The real-sponsor levy commission is separate from the grandparent upgrade routing.
 - G6 is separate from both and is handled by the root repositioning mechanism.
 - The 0.0002 BNB bootstrap-gas amount is separate from the levy and from these six gains.
 - Every settlement must be atomic, protected against reentrancy and replay, and emit an event identifying the payment, level, gain slot, beneficiary, and resolved recipient.

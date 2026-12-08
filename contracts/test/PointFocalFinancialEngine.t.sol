@@ -43,16 +43,12 @@ contract PointFocalFinancialEngineTest {
         require(a.upgradeTotal == 54 * 10 ** 14, "wrong N1 upgrade total");
     }
 
-    function testN4LevyComesOnlyFromG5() public pure {
-        PointFocalFinancialEngine.Allocation memory a =
-            PointFocalFinancialEngine.quote(4);
-
-        require(a.levy == 0.00972 ether, "wrong N4 levy");
-        require(a.userAmounts[0] == a.levelDonation, "N4 G1 must be untouched");
-        require(a.userAmounts[4] == a.levelDonation - a.levy, "wrong N4 net G5");
-        require(a.sponsorCommission == (a.levy * 90) / 100, "wrong N4 sponsor share");
-        require(a.gasFund == (a.levy * 10) / 100, "wrong N4 gas share");
-        require(a.upgradeTotal == a.levelDonation * 3, "wrong N4 upgrade total");
+    function testN4LevyOnG1AndFourDonationsFundN5() public pure {
+        PointFocalFinancialEngine.Allocation memory a = PointFocalFinancialEngine.quote(4);
+        require(a.levy == 0.00486 ether, "wrong N4 levy");
+        require(a.userAmounts[0] == 0.04374 ether && a.userAmounts[4] == 0, "wrong N4 gains");
+        require(a.sponsorCommission == 0.004374 ether && a.gasFund == 0.000486 ether, "wrong N4 split");
+        require(a.upgradeAmounts[4] == 0.0486 ether && a.upgradeTotal == 0.1944 ether, "wrong N5 reserve");
     }
 
     function testN5LevyComesOnlyFromG1AndG2ToG5AreIntact() public pure {

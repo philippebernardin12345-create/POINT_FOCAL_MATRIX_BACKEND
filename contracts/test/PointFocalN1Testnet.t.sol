@@ -348,6 +348,52 @@ contract PointFocalN1TestnetTest {
         enterFrom(address(base + 17), member);
         (stars, remaining,, eligibleN9) = entry.phaseProgress(member);
         require(stars == 3 && remaining == 0 && eligibleN9, "N9 not unlocked");
+        verifyN12Settlement(member);
+    }
+
+    function finishLevels(address member, uint8 first, uint8 last) private {
+        for (uint8 level = first; level <= last; ++level) {
+            for (uint8 gain = 1; gain <= 6; ++gain) {
+                vm.prank(TREASURY);
+                entry.recordLevelTestDonation(member, level, keccak256(abi.encode(member, level, gain)));
+            }
+        }
+    }
+
+    function verifyN12Settlement(address member) private {
+        finishLevels(member, 9, 12);
+        (uint8 gain,,, uint256 personal, uint256 reserve, uint256 sponsor, uint256 gasPart, uint256 rootPart) =
+            entry.laterCycles(member, 12);
+        require(gain == 6 && reserve == 0, "N12 incomplete");
+        require(personal == 14332.7232 ether && sponsor == 1433.27232 ether, "wrong N12 personal or sponsor");
+        require(gasPart == 159.25248 ether && rootPart == 3185.0496 ether, "wrong N12 gas or root");
+        (, uint8 nextLevel,,,,,,) = entry.laterCycles(member, 13);
+        require(nextLevel == 0, "advanced past N12");
+    }
+
+    function testRollUpCreditsOpenAncestorButRetainsWaitingReserve() public {
+        uint160 base = 0x800;
+        address ancestor = address(base + 1);
+        address waiting = address(base + 2);
+        for (uint160 i = 1; i <= 11; ++i) {
+            enterFrom(address(base + i), i == 1 ? ROOT : address(base + i / 2));
+        }
+        finishLevels(waiting, 2, 4);
+        bytes32 rolledDonation = keccak256("roll-up donation");
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.NoEligibleRollUpAncestor.selector));
+        vm.prank(TREASURY);
+        entry.recordLevelTestDonation(waiting, 5, rolledDonation);
+
+        for (uint160 i = 12; i <= 15; ++i) enterFrom(address(base + i), ancestor);
+        finishLevels(ancestor, 2, 4);
+
+        vm.prank(TREASURY);
+        entry.recordLevelTestDonation(waiting, 5, rolledDonation);
+        (uint8 gain,,, uint256 personal,,,,) = entry.laterCycles(ancestor, 5);
+        require(gain == 1 && personal == 0.17496 ether, "eligible ancestor not credited");
+        (,,,, uint256 reserve,,,) = entry.laterCycles(waiting, 4);
+        (, uint8 level,,,,,,) = entry.laterCycles(waiting, 5);
+        require(reserve == 0.1944 ether && level == 0, "waiting member reserve moved");
     }
 
     function testCannotDeployOnMainnet() public {

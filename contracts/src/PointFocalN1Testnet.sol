@@ -69,6 +69,7 @@ contract PointFocalN1Testnet {
     error InvalidReference();
     error UnknownMember();
     error LevelNotOpen();
+    error NoEligibleRollUpAncestor();
     error TestOperatorRequired();
     error InvalidOrRepeatedDonation();
     error InvalidInvitationSigner();
@@ -87,6 +88,7 @@ contract PointFocalN1Testnet {
 
     event N1GainRecorded(address indexed member, uint8 indexed gain);
     event LevelDonationRecorded(address indexed member, bytes32 indexed donationReference, uint8 indexed level, uint8 gain);
+    event LevelDonationRolledUp(address indexed member, address indexed recipient, uint8 indexed level, bytes32 donationReference);
     event LevelCompleted(address indexed member, uint8 indexed level, uint256 upgradeReserve);
     event PhaseUnlocked(address indexed member, uint8 indexed level);
     event N2Reached(address indexed member, address indexed upgradeRecipient, uint256 fundedAmount);
@@ -256,12 +258,18 @@ contract PointFocalN1Testnet {
         }
     }
 
-    /// @notice Simulate one incoming N2–N8 donation on testnet and credit its destination immediately.
+    /// @notice Simulate one incoming N2–N12 donation on testnet and credit its destination immediately.
     /// @dev The test operator supplies a unique reference. This entry point does not transfer funds.
     function recordLevelTestDonation(address member, uint8 level, bytes32 donationReference) external {
         if (block.chainid != BSC_TESTNET_CHAIN_ID) revert TestnetOnly(block.chainid);
         if (msg.sender != testTreasury) revert TestOperatorRequired();
-        if (level < 2 || level > 8) revert LevelNotOpen();
+        if (level < 2 || level > 12) revert LevelNotOpen();
+        if ((level == 5 || level == 9) && laterCycles[member][level - 1].lastGain == 6 &&
+            laterCycles[member][level].level == 0) {
+            address waitingMember = member;
+            member = findRollUpAncestor(member, level);
+            emit LevelDonationRolledUp(waitingMember, member, level, donationReference);
+        }
         N1Cycle storage cycle = laterCycles[member][level];
         if (cycle.level != level || cycle.lastGain == 6) revert LevelNotOpen();
         if (donationReference == bytes32(0) || testDonationsRecorded[donationReference]) {
@@ -273,11 +281,11 @@ contract PointFocalN1Testnet {
         uint256 donation = level <= 4
             ? DONATION * 3 ** (level - 1)
             : DONATION * 27 * 4 ** (level - 4);
-        N1Allocation memory allocation = quoteLevel(donation, level >= 4);
+        N1Allocation memory allocation = level == 12 ? quoteFinalLevel(donation) : quoteLevel(donation, level >= 4);
         cycle.personalCredit += allocation.personalGains[index];
         cycle.upgradeCredit += allocation.upgrade[index];
         cycle.rootCredit += allocation.repositioning[index];
-        if (index == 1) cycle.upgradeRecipient = upgradeRecipientFor(member);
+        if (index == 1 && level < 12) cycle.upgradeRecipient = upgradeRecipientFor(member);
         if (index == (level >= 4 ? 0 : 4)) {
             cycle.sponsorCredit = allocation.sponsorShare;
             cycle.gasCredit = allocation.gasShare;
@@ -291,10 +299,29 @@ contract PointFocalN1Testnet {
                 tryUnlockPhase(member, 5, 6);
             } else if (level == 8) {
                 tryUnlockPhase(member, 9, 12);
-            } else {
+            } else if (level < 12) {
                 laterCycles[member][level + 1].level = level + 1;
             }
         }
+    }
+
+    function findRollUpAncestor(address member, uint8 level) private view returns (address) {
+        address ancestor = placementParents[member];
+        while (ancestor != address(0)) {
+            N1Cycle storage cycle = laterCycles[ancestor][level];
+            if (cycle.level == level && cycle.lastGain < 6) return ancestor;
+            ancestor = placementParents[ancestor];
+        }
+        revert NoEligibleRollUpAncestor();
+    }
+
+    function quoteFinalLevel(uint256 donation) private pure returns (N1Allocation memory allocation) {
+        uint256 base = donation * 5;
+        allocation.sponsorShare = base * 9 / 100;
+        allocation.gasShare = base / 100;
+        allocation.personalGains[0] = donation - allocation.sponsorShare - allocation.gasShare;
+        for (uint256 i = 1; i <= 4; ++i) allocation.personalGains[i] = donation;
+        allocation.repositioning[5] = donation;
     }
 
     function tryUnlockPhase(address member, uint8 level, uint256 requiredInvites) private {

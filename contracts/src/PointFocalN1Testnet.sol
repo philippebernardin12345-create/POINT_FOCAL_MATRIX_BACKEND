@@ -58,6 +58,10 @@ contract PointFocalN1Testnet {
     mapping(address wallet => address sponsor) public realSponsors;
     mapping(address wallet => address parent) public placementParents;
     mapping(address wallet => uint8 count) public directChildren;
+    mapping(address sponsor => uint256 count) public personalInviteCount;
+    mapping(bytes32 memberReference => bool) public memberReferenceUsed;
+    address[] private placementQueue;
+    uint256 private nextPlacement;
     mapping(address wallet => bytes32 memberReference) public entries;
 
     error TestnetOnly(uint256 chainId);
@@ -72,7 +76,7 @@ contract PointFocalN1Testnet {
     error InvalidSponsor(address sponsor);
     error IncorrectAmount(uint256 received);
     error AlreadyEntered();
-    error SponsorAtCapacity(address sponsor);
+    error MemberReferenceAlreadyUsed();
     error TransferFailed();
 
     event N1Entered(address indexed wallet, bytes32 indexed memberReference, address indexed realSponsor, uint256 amount);
@@ -84,6 +88,7 @@ contract PointFocalN1Testnet {
     event N1GainRecorded(address indexed member, uint8 indexed gain);
     event LevelDonationRecorded(address indexed member, bytes32 indexed donationReference, uint8 indexed level, uint8 gain);
     event LevelCompleted(address indexed member, uint8 indexed level, uint256 upgradeReserve);
+    event PhaseUnlocked(address indexed member, uint8 indexed level);
     event N2Reached(address indexed member, address indexed upgradeRecipient, uint256 fundedAmount);
 
     constructor(address payable treasury, address root, address signer) {
@@ -94,6 +99,7 @@ contract PointFocalN1Testnet {
         invitationSigner = signer;
         testTreasury = treasury;
         rootSponsor = root;
+        placementQueue.push(root);
     }
 
     /// @notice Shows the N1 distribution without transferring funds.
@@ -152,7 +158,7 @@ contract PointFocalN1Testnet {
             (parent != rootSponsor && entries[parent] == bytes32(0))) {
             revert InvalidSponsor(parent);
         }
-        if (directChildren[parent] == 2) revert SponsorAtCapacity(parent);
+        if (memberReferenceUsed[memberReference]) revert MemberReferenceAlreadyUsed();
 
         bytes32 payload = keccak256(abi.encode(
             block.chainid, address(this), msg.sender, memberReference, invitedBy, proof.deadline
@@ -163,17 +169,27 @@ contract PointFocalN1Testnet {
             revert InvalidInvitationProof();
         }
 
+        bool movedByFifo = directChildren[parent] == 2;
+        if (movedByFifo) {
+            while (directChildren[placementQueue[nextPlacement]] == 2) ++nextPlacement;
+            parent = placementQueue[nextPlacement];
+        }
+
         entries[msg.sender] = memberReference;
+        memberReferenceUsed[memberReference] = true;
         cycles[msg.sender].level = 1;
-        realSponsors[msg.sender] = parent;
+        realSponsors[msg.sender] = invitedBy;
+        ++personalInviteCount[invitedBy];
+        tryUnlockN5(invitedBy);
+        placementQueue.push(msg.sender);
         placementParents[msg.sender] = parent;
         uint8 slot = ++directChildren[parent];
         placementSlots[msg.sender] = slot;
         (bool sent,) = testTreasury.call{value: msg.value}("");
         if (!sent) revert TransferFailed();
 
-        emit N1Entered(msg.sender, memberReference, parent, msg.value);
-        emit N1Placed(msg.sender, parent, false);
+        emit N1Entered(msg.sender, memberReference, invitedBy, msg.value);
+        emit N1Placed(msg.sender, parent, movedByFifo);
         recordAncestors(msg.sender, parent, slot);
     }
 
@@ -267,7 +283,31 @@ contract PointFocalN1Testnet {
         emit LevelDonationRecorded(member, donationReference, level, cycle.lastGain);
         if (cycle.lastGain == 6) {
             emit LevelCompleted(member, level, cycle.upgradeCredit);
-            laterCycles[member][level + 1].level = level + 1;
+            if (level == 4) {
+                tryUnlockN5(member);
+            } else {
+                laterCycles[member][level + 1].level = level + 1;
+            }
         }
+    }
+
+    function tryUnlockN5(address member) private {
+        if (laterCycles[member][4].lastGain == 6 && personalInviteCount[member] >= 6 &&
+            laterCycles[member][5].level == 0) {
+            laterCycles[member][5].level = 5;
+            emit PhaseUnlocked(member, 5);
+        }
+    }
+
+    /// @notice Referral targets; actual badges depend on the highest level reached.
+    function phaseProgress(address member)
+        external view returns (uint8 stars, uint256 remaining, bool eligibleN5, bool eligibleN9)
+    {
+        if (entries[member] == bytes32(0)) revert UnknownMember();
+        uint256 count = personalInviteCount[member];
+        eligibleN5 = count >= 6;
+        eligibleN9 = count >= 12;
+        remaining = eligibleN9 ? 0 : (eligibleN5 ? 12 : 6) - count;
+        stars = laterCycles[member][9].level == 9 ? 3 : laterCycles[member][5].level == 5 ? 2 : 1;
     }
 }

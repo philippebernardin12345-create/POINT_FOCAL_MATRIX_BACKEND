@@ -122,11 +122,15 @@ contract PointFocalN1TestnetTest {
         require(entry.entries(address(this)) == bytes32(0), "entry without invitation");
     }
 
-    function testTwoInvitationsFillSponsorCapacity() public {
-        enterFrom(address(0x101), ROOT);
+    function testInvitationBeyondTwoKeepsSponsorAndUsesAnotherPosition() public {
+        address first = address(0x101);
+        enterFrom(first, ROOT);
         enterFrom(address(0x102), ROOT);
-        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.SponsorAtCapacity.selector, ROOT));
         enterWithInvitation(entry, address(this), MEMBER, ROOT, AMOUNT);
+        require(entry.directChildren(ROOT) == 2, "direct capacity exceeded");
+        require(entry.realSponsors(address(this)) == ROOT, "actual sponsor changed");
+        require(entry.placementParents(address(this)) == first, "expected FIFO placement");
+        require(entry.personalInviteCount(ROOT) == 3, "overflow invite not counted");
     }
 
     function testN1AllocationRoutesAllSixDonations() public view {
@@ -283,7 +287,7 @@ contract PointFocalN1TestnetTest {
         recordN2Donation(member, 7);
     }
 
-    function testN4UsesG1LevyAndFundsN5() public {
+    function testN4FundsN5ButWaitsForSixPersonalInvitations() public {
         uint160 base = 0x600;
         address member = address(base + 1);
         for (uint160 i = 1; i <= 7; ++i) {
@@ -306,7 +310,17 @@ contract PointFocalN1TestnetTest {
         require(personal == 0.04374 ether && reserve == 0.1944 ether, "wrong N4 totals");
         require(sponsor == 0.004374 ether && gasPart == 0.000486 ether && rootPart == 0.0486 ether, "wrong N4 split");
         (, uint8 n5Level,,,,,,) = entry.laterCycles(member, 5);
-        require(n5Level == 5, "N5 not opened from G2 to G5");
+        require(n5Level == 0, "N5 opened before six invites");
+        for (uint160 i = 8; i <= 11; ++i) {
+            enterFrom(address(base + i), member);
+        }
+        (uint8 stars, uint256 remaining, bool eligibleN5, bool eligibleN9) = entry.phaseProgress(member);
+        require(stars == 2 && remaining == 6 && eligibleN5 && !eligibleN9, "N5 threshold or second counter");
+        for (uint160 i = 12; i <= 17; ++i) {
+            enterFrom(address(base + i), member);
+        }
+        (stars, remaining, eligibleN5, eligibleN9) = entry.phaseProgress(member);
+        require(stars == 2 && remaining == 0 && eligibleN5 && eligibleN9, "wrong N9 eligibility");
     }
 
     function testCannotDeployOnMainnet() public {

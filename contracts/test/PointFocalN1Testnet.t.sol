@@ -97,7 +97,7 @@ contract PointFocalN1TestnetTest {
 
         require(entry.directChildren(ROOT) == 2, "root capacity");
         require(entry.realSponsors(first) == ROOT, "personal sponsor missing");
-        require(entry.realSponsors(second) == address(0), "FIFO changed real sponsor");
+        require(entry.realSponsors(second) == ROOT, "FIFO sponsor missing");
         require(entry.placementParents(second) == ROOT, "oldest place not assigned");
         require(entry.placementParents(third) == first, "FIFO did not advance");
     }
@@ -195,7 +195,7 @@ contract PointFocalN1TestnetTest {
         require(level == 2 && recipient == ROOT, "FIFO upgrade");
         require(sponsorPart == 0.000324 ether, "FIFO sponsor share");
         require(entry.sponsorCreditRecipients(member) == structuralSponsor, "wrong structural sponsor");
-        require(entry.realSponsors(member) == address(0), "real sponsor changed");
+        require(entry.realSponsors(member) == structuralSponsor, "FIFO sponsor missing");
     }
 
     function testCannotDeployOnMainnet() public {

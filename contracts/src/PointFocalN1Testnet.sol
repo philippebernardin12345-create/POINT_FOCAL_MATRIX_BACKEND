@@ -180,7 +180,8 @@ contract PointFocalN1Testnet {
         cycles[msg.sender].level = 1;
         realSponsors[msg.sender] = invitedBy;
         ++personalInviteCount[invitedBy];
-        tryUnlockN5(invitedBy);
+        tryUnlockPhase(invitedBy, 5, 6);
+        tryUnlockPhase(invitedBy, 9, 12);
         placementQueue.push(msg.sender);
         placementParents[msg.sender] = parent;
         uint8 slot = ++directChildren[parent];
@@ -255,12 +256,12 @@ contract PointFocalN1Testnet {
         }
     }
 
-    /// @notice Simulate one incoming N2–N4 donation on testnet and credit its destination immediately.
+    /// @notice Simulate one incoming N2–N8 donation on testnet and credit its destination immediately.
     /// @dev The test operator supplies a unique reference. This entry point does not transfer funds.
     function recordLevelTestDonation(address member, uint8 level, bytes32 donationReference) external {
         if (block.chainid != BSC_TESTNET_CHAIN_ID) revert TestnetOnly(block.chainid);
         if (msg.sender != testTreasury) revert TestOperatorRequired();
-        if (level < 2 || level > 4) revert LevelNotOpen();
+        if (level < 2 || level > 8) revert LevelNotOpen();
         N1Cycle storage cycle = laterCycles[member][level];
         if (cycle.level != level || cycle.lastGain == 6) revert LevelNotOpen();
         if (donationReference == bytes32(0) || testDonationsRecorded[donationReference]) {
@@ -269,12 +270,15 @@ contract PointFocalN1Testnet {
 
         testDonationsRecorded[donationReference] = true;
         uint256 index = cycle.lastGain;
-        N1Allocation memory allocation = quoteLevel(DONATION * 3 ** (level - 1), level == 4);
+        uint256 donation = level <= 4
+            ? DONATION * 3 ** (level - 1)
+            : DONATION * 27 * 4 ** (level - 4);
+        N1Allocation memory allocation = quoteLevel(donation, level >= 4);
         cycle.personalCredit += allocation.personalGains[index];
         cycle.upgradeCredit += allocation.upgrade[index];
         cycle.rootCredit += allocation.repositioning[index];
         if (index == 1) cycle.upgradeRecipient = upgradeRecipientFor(member);
-        if (index == (level == 4 ? 0 : 4)) {
+        if (index == (level >= 4 ? 0 : 4)) {
             cycle.sponsorCredit = allocation.sponsorShare;
             cycle.gasCredit = allocation.gasShare;
         }
@@ -284,18 +288,20 @@ contract PointFocalN1Testnet {
         if (cycle.lastGain == 6) {
             emit LevelCompleted(member, level, cycle.upgradeCredit);
             if (level == 4) {
-                tryUnlockN5(member);
+                tryUnlockPhase(member, 5, 6);
+            } else if (level == 8) {
+                tryUnlockPhase(member, 9, 12);
             } else {
                 laterCycles[member][level + 1].level = level + 1;
             }
         }
     }
 
-    function tryUnlockN5(address member) private {
-        if (laterCycles[member][4].lastGain == 6 && personalInviteCount[member] >= 6 &&
-            laterCycles[member][5].level == 0) {
-            laterCycles[member][5].level = 5;
-            emit PhaseUnlocked(member, 5);
+    function tryUnlockPhase(address member, uint8 level, uint256 requiredInvites) private {
+        if (laterCycles[member][level - 1].lastGain == 6 && personalInviteCount[member] >= requiredInvites &&
+            laterCycles[member][level].level == 0) {
+            laterCycles[member][level].level = level;
+            emit PhaseUnlocked(member, level);
         }
     }
 

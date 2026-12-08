@@ -323,6 +323,33 @@ contract PointFocalN1TestnetTest {
         require(stars == 2 && remaining == 0 && eligibleN5 && eligibleN9, "wrong N9 eligibility");
     }
 
+    function testN8FinishesAndWaitsForTwelfthPersonalInvitation() public {
+        uint160 base = 0x700;
+        address member = address(base + 1);
+        for (uint160 i = 1; i <= 7; ++i) {
+            enterFrom(address(base + i), i == 1 ? ROOT : address(base + i / 2));
+        }
+        for (uint160 i = 8; i <= 16; ++i) {
+            enterFrom(address(base + i), member);
+        }
+        require(entry.personalInviteCount(member) == 11, "wrong personal invite count");
+
+        for (uint8 level = 2; level <= 8; ++level) {
+            for (uint8 gain = 1; gain <= 6; ++gain) {
+                vm.prank(TREASURY);
+                entry.recordLevelTestDonation(member, level, keccak256(abi.encode(level, gain)));
+            }
+        }
+        (uint8 lastGain,,, uint256 personal, uint256 reserve,,,) = entry.laterCycles(member, 8);
+        require(lastGain == 6 && personal == 11.19744 ether && reserve == 49.7664 ether, "N8 settlement incomplete");
+        (uint8 stars, uint256 remaining,, bool eligibleN9) = entry.phaseProgress(member);
+        require(stars == 2 && remaining == 1 && !eligibleN9, "N9 should still wait");
+
+        enterFrom(address(base + 17), member);
+        (stars, remaining,, eligibleN9) = entry.phaseProgress(member);
+        require(stars == 3 && remaining == 0 && eligibleN9, "N9 not unlocked");
+    }
+
     function testCannotDeployOnMainnet() public {
         vm.chainId(56);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.TestnetOnly.selector, 56));

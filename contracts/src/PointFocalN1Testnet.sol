@@ -28,6 +28,8 @@ contract PointFocalN1Testnet {
     }
 
     mapping(address member => N1Cycle) public cycles;
+    mapping(address member => uint8 slot) public placementSlots;
+    mapping(address member => uint8 mask) private occupiedGainSlots;
     mapping(address member => address recipient) public sponsorCreditRecipients;
     struct InvitationProof {
         uint256 deadline;
@@ -54,10 +56,6 @@ contract PointFocalN1Testnet {
     error AlreadyEntered();
     error SponsorAtCapacity(address sponsor);
     error TransferFailed();
-    error TestOperatorRequired();
-    error N1EntryRequired();
-    error UnexpectedGain(uint8 expected, uint8 received);
-    error N1AlreadySettled();
 
     event N1Entered(address indexed wallet, bytes32 indexed memberReference, address indexed realSponsor, uint256 amount);
 
@@ -119,25 +117,33 @@ contract PointFocalN1Testnet {
         cycles[msg.sender].level = 1;
         realSponsors[msg.sender] = parent;
         placementParents[msg.sender] = parent;
-        ++directChildren[parent];
+        uint8 slot = ++directChildren[parent];
+        placementSlots[msg.sender] = slot;
         (bool sent,) = testTreasury.call{value: msg.value}("");
         if (!sent) revert TransferFailed();
 
         emit N1Entered(msg.sender, memberReference, parent, msg.value);
         emit N1Placed(msg.sender, parent, false);
+        recordPlacement(parent, slot);
+        address grandparent = placementParents[parent];
+        if (grandparent != address(0)) {
+            recordPlacement(grandparent, 2 + (placementSlots[parent] - 1) * 2 + slot);
+        }
     }
 
-    /// @notice Records a simulated gain from the test operator. Credits are accounting entries.
-    function recordTestGain(address member, uint8 gain) external {
-        if (block.chainid != BSC_TESTNET_CHAIN_ID) revert TestnetOnly(block.chainid);
-        if (msg.sender != testTreasury) revert TestOperatorRequired();
-
+    /// @dev Credits are simulated. Early second-line entries wait for preceding slots.
+    function recordPlacement(address member, uint8 gainSlot) private {
         N1Cycle storage cycle = cycles[member];
-        if (cycle.level == 0) revert N1EntryRequired();
-        if (cycle.level != 1) revert N1AlreadySettled();
+        if (cycle.level != 1) return;
 
-        uint8 expected = cycle.lastGain + 1;
-        if (gain != expected) revert UnexpectedGain(expected, gain);
+        uint8 occupied = occupiedGainSlots[member] | uint8(1 << (gainSlot - 1));
+        occupiedGainSlots[member] = occupied;
+        while (cycle.lastGain < 6 && (occupied & uint8(1 << cycle.lastGain)) != 0) {
+            recordGain(member, cycle, cycle.lastGain + 1);
+        }
+    }
+
+    function recordGain(address member, N1Cycle storage cycle, uint8 gain) private {
         if (gain == 2) {
             address grandparent = realSponsors[realSponsors[member]];
             cycle.upgradeRecipient = grandparent == address(0) ? rootSponsor : grandparent;

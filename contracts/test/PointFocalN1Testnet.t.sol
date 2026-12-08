@@ -57,12 +57,12 @@ contract PointFocalN1TestnetTest {
 
     function testRejectsDuplicateWallet() public {
         enterWithInvitation(entry, address(this), MEMBER, ROOT, AMOUNT);
-        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.AlreadyEntered.selector), AMOUNT);
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.AlreadyEntered.selector));
         enterWithInvitation(entry, address(this), keccak256("another-member"), ROOT, AMOUNT);
     }
 
     function testRejectsMissingReference() public {
-        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidReference.selector), AMOUNT);
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidReference.selector));
         enterWithInvitation(entry, address(this), bytes32(0), ROOT, AMOUNT);
     }
 
@@ -80,7 +80,7 @@ contract PointFocalN1TestnetTest {
     }
 
     function testRejectsSponsorWhoHasNotEntered() public {
-        address unknown = address(0x1234, AMOUNT);
+        address unknown = address(0x1234);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidSponsor.selector, unknown));
         enterWithInvitation(entry, address(this), MEMBER, unknown, AMOUNT);
     }
@@ -130,7 +130,7 @@ contract PointFocalN1TestnetTest {
     }
 
     function testN1AllocationRoutesAllSixDonations() public view {
-        PointFocalN1Testnet.N1Allocation memory a = entry.quoteN1(, AMOUNT);
+        PointFocalN1Testnet.N1Allocation memory a = entry.quoteN1();
         require(a.personalGains[0] == 0.0018 ether, "G1");
         require(a.personalGains[4] == 0.00144 ether, "G5 net");
         require(a.upgrade[1] == 0.0018 ether && a.upgrade[2] == 0.0018 ether &&
@@ -149,22 +149,23 @@ contract PointFocalN1TestnetTest {
         require(upgradeTotal == 0.0054 ether, "N2 upgrade amount");
     }
 
-    function testSixGainsAdvanceMemberToN2ExactlyOnce() public {
-        address sponsor = address(0x113);
+    function testPlacementsAdvanceN1ToN2InGainOrder() public {
         address member = address(0x114);
-        enterFrom(sponsor, ROOT);
-        enterFrom(member, sponsor);
+        address left = address(0x115);
+        address right = address(0x116);
+        enterFrom(member, ROOT);
+        enterFrom(left, member);
+        enterFrom(address(0x117), left);
+        (uint8 interimGain, uint8 interimLevel,,,,,,) = entry.cycles(member);
+        require(interimGain == 1 && interimLevel == 1, "early G3 credited");
 
-        for (uint8 gain = 1; gain <= 5; ++gain) {
-            vm.prank(TREASURY);
-            entry.recordTestGain(member, gain);
-        }
-        (, uint8 interimLevel,,,,,,) = entry.cycles(member);
-        require(interimLevel == 1, "advanced before G6");
+        enterFrom(right, member);
+        enterFrom(address(0x118), right);
+        enterFrom(address(0x119), right);
+        (interimGain, interimLevel,,,,,,) = entry.cycles(member);
+        require(interimGain == 3 && interimLevel == 1, "G5 and G6 bypassed G4");
 
-        vm.prank(TREASURY);
-        entry.recordTestGain(member, 6);
-
+        enterFrom(address(0x120), left);
         (uint8 lastGain, uint8 level, address recipient, uint256 personal, uint256 upgrade,
             uint256 sponsorPart, uint256 gasPart, uint256 rootPart) = entry.cycles(member);
         require(lastGain == 6 && level == 2, "N2 not reached");
@@ -172,31 +173,11 @@ contract PointFocalN1TestnetTest {
         require(personal == 0.00324 ether && sponsorPart == 0.000324 ether, "wrong split");
         require(gasPart == 0.000036 ether && rootPart == 0.0018 ether, "wrong gas or root");
         require(personal + upgrade + sponsorPart + gasPart + rootPart == 6 * entry.DONATION(), "unbalanced cycle");
+        require(entry.sponsorCreditRecipients(member) == ROOT, "wrong sponsor recipient");
 
-        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.N1AlreadySettled.selector));
-        vm.prank(TREASURY);
-        entry.recordTestGain(member, 6);
-    }
-
-    function completeCycle(address member) private {
-        for (uint8 gain = 1; gain <= 6; ++gain) {
-            vm.prank(TREASURY);
-            entry.recordTestGain(member, gain);
-        }
-    }
-
-    function testRootSponsoredMemberCompletesCycle() public {
-        address member = address(0x115);
-        enterFrom(member, ROOT);
-
-        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.UnexpectedGain.selector, 1, 2));
-        vm.prank(TREASURY);
-        entry.recordTestGain(member, 2);
-
-        completeCycle(member);
-        (, uint8 level, address recipient,, uint256 upgrade,,,) = entry.cycles(member);
-        require(level == 2 && recipient == ROOT && upgrade == 0.0054 ether, "root upgrade");
-        require(entry.sponsorCreditRecipients(member) == ROOT, "root sponsor share");
+        enterFrom(address(0x121), address(0x117));
+        (lastGain, level,,, upgrade,,,) = entry.cycles(member);
+        require(lastGain == 6 && level == 2 && upgrade == 0.0054 ether, "third line credited N1");
     }
 
     function testCannotDeployOnMainnet() public {

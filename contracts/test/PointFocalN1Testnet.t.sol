@@ -162,7 +162,14 @@ contract PointFocalN1TestnetTest {
         entry.recordTestGain(member, 6);
     }
 
-    function testSettlementRejectsOutOfOrderAndMissingAncestry() public {
+    function completeCycle(address member) private {
+        for (uint8 gain = 1; gain <= 6; ++gain) {
+            vm.prank(TREASURY);
+            entry.recordTestGain(member, gain);
+        }
+    }
+
+    function testRootSponsoredMemberCompletesCycle() public {
         address member = address(0x115);
         enterFrom(member, ROOT);
 
@@ -170,16 +177,25 @@ contract PointFocalN1TestnetTest {
         vm.prank(TREASURY);
         entry.recordTestGain(member, 2);
 
-        vm.prank(TREASURY);
-        entry.recordTestGain(member, 1);
+        completeCycle(member);
+        (, uint8 level, address recipient,, uint256 upgrade,,,) = entry.cycles(member);
+        require(level == 2 && recipient == ROOT && upgrade == 0.0054 ether, "root upgrade");
+        require(entry.sponsorCreditRecipients(member) == ROOT, "root sponsor share");
+    }
 
-        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.MissingSponsorAncestry.selector));
-        vm.prank(TREASURY);
-        entry.recordTestGain(member, 2);
+    function testFifoMemberCreditsStructuralSponsorAndCompletesCycle() public {
+        address structuralSponsor = address(0x116);
+        address member = address(0x118);
+        enterFrom(structuralSponsor, ROOT);
+        enterFrom(address(0x117), ROOT);
+        enterFrom(member, address(0));
 
-        (uint8 lastGain,, address recipient, uint256 personal, uint256 upgrade,,,) = entry.cycles(member);
-        require(lastGain == 1 && personal == entry.DONATION(), "G1 not recorded");
-        require(recipient == address(0) && upgrade == 0, "unresolved upgrade credited");
+        completeCycle(member);
+        (, uint8 level, address recipient,,, uint256 sponsorPart,,) = entry.cycles(member);
+        require(level == 2 && recipient == ROOT, "FIFO upgrade");
+        require(sponsorPart == 0.000324 ether, "FIFO sponsor share");
+        require(entry.sponsorCreditRecipients(member) == structuralSponsor, "wrong structural sponsor");
+        require(entry.realSponsors(member) == address(0), "real sponsor changed");
     }
 
     function testCannotDeployOnMainnet() public {

@@ -86,29 +86,15 @@ contract PointFocalN1TestnetTest {
         entry.enterN1{value: AMOUNT}(keccak256(abi.encode(wallet)), sponsor);
     }
 
-    function testDirectInviteConsumesOneOfTwoFifoPositions() public {
-        address first = address(0x101);
-        address second = address(0x102);
-        address third = address(0x103);
-
-        enterFrom(first, ROOT);
-        enterFrom(second, address(0));
-        enterFrom(third, address(0));
-
-        require(entry.directChildren(ROOT) == 2, "root capacity");
-        require(entry.realSponsors(first) == ROOT, "personal sponsor missing");
-        require(entry.realSponsors(second) == ROOT, "FIFO sponsor missing");
-        require(entry.placementParents(second) == ROOT, "oldest place not assigned");
-        require(entry.placementParents(third) == first, "FIFO did not advance");
+    function testRequiresInvitedSponsor() public {
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidSponsor.selector, address(0)));
+        entry.enterN1{value: AMOUNT}(MEMBER, address(0));
+        require(entry.entries(address(this)) == bytes32(0), "entry without invitation");
     }
 
-    function testTwoDirectInvitationsExcludeSponsorFromFifo() public {
-        address first = address(0x101);
-        enterFrom(first, ROOT);
+    function testTwoInvitationsFillSponsorCapacity() public {
+        enterFrom(address(0x101), ROOT);
         enterFrom(address(0x102), ROOT);
-        enterFrom(address(0x103), address(0));
-
-        require(entry.placementParents(address(0x103)) == first, "full sponsor selected");
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.SponsorAtCapacity.selector, ROOT));
         entry.enterN1{value: AMOUNT}(MEMBER, ROOT);
     }
@@ -181,21 +167,6 @@ contract PointFocalN1TestnetTest {
         (, uint8 level, address recipient,, uint256 upgrade,,,) = entry.cycles(member);
         require(level == 2 && recipient == ROOT && upgrade == 0.0054 ether, "root upgrade");
         require(entry.sponsorCreditRecipients(member) == ROOT, "root sponsor share");
-    }
-
-    function testFifoMemberCreditsStructuralSponsorAndCompletesCycle() public {
-        address structuralSponsor = address(0x116);
-        address member = address(0x118);
-        enterFrom(structuralSponsor, ROOT);
-        enterFrom(address(0x117), ROOT);
-        enterFrom(member, address(0));
-
-        completeCycle(member);
-        (, uint8 level, address recipient,,, uint256 sponsorPart,,) = entry.cycles(member);
-        require(level == 2 && recipient == ROOT, "FIFO upgrade");
-        require(sponsorPart == 0.000324 ether, "FIFO sponsor share");
-        require(entry.sponsorCreditRecipients(member) == structuralSponsor, "wrong structural sponsor");
-        require(entry.realSponsors(member) == structuralSponsor, "FIFO sponsor missing");
     }
 
     function testCannotDeployOnMainnet() public {

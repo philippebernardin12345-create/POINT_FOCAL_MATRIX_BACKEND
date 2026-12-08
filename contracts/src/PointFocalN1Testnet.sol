@@ -36,6 +36,8 @@ contract PointFocalN1Testnet {
     }
 
     mapping(address member => N1Cycle) public cycles;
+    mapping(address member => N1Cycle) public n2Cycles;
+    mapping(bytes32 donationReference => bool) public n2DonationsRecorded;
     mapping(address member => uint8 slot) public placementSlots;
     mapping(address member => address[8] positions) public line3Positions;
     mapping(address member => uint8 count) public line3Occupied;
@@ -62,6 +64,9 @@ contract PointFocalN1Testnet {
     error InvalidTreasury();
     error InvalidReference();
     error UnknownMember();
+    error N2NotOpen();
+    error TestOperatorRequired();
+    error InvalidOrRepeatedDonation();
     error InvalidInvitationSigner();
     error InvalidInvitationProof();
     error InvalidSponsor(address sponsor);
@@ -77,6 +82,8 @@ contract PointFocalN1Testnet {
     event Line4PositionFilled(address indexed member, uint8 indexed position, address indexed wallet);
 
     event N1GainRecorded(address indexed member, uint8 indexed gain);
+    event N2DonationRecorded(address indexed member, bytes32 indexed donationReference, uint8 indexed gain);
+    event N2Completed(address indexed member, uint256 n3Reserve);
     event N2Reached(address indexed member, address indexed upgradeRecipient, uint256 fundedAmount);
 
     constructor(address payable treasury, address root, address signer) {
@@ -221,7 +228,36 @@ contract PointFocalN1Testnet {
         emit N1GainRecorded(member, gain);
         if (gain == 6) {
             cycle.level = 2;
+            n2Cycles[member].level = 2;
             emit N2Reached(member, cycle.upgradeRecipient, cycle.upgradeCredit);
         }
+    }
+
+    /// @notice Simulate one incoming N2 donation on testnet and credit its destination immediately.
+    /// @dev The test operator supplies a unique reference. This entry point does not transfer funds.
+    function recordN2TestDonation(address member, bytes32 donationReference) external {
+        if (block.chainid != BSC_TESTNET_CHAIN_ID) revert TestnetOnly(block.chainid);
+        if (msg.sender != testTreasury) revert TestOperatorRequired();
+        N1Cycle storage cycle = n2Cycles[member];
+        if (cycle.level != 2 || cycle.lastGain == 6) revert N2NotOpen();
+        if (donationReference == bytes32(0) || n2DonationsRecorded[donationReference]) {
+            revert InvalidOrRepeatedDonation();
+        }
+
+        n2DonationsRecorded[donationReference] = true;
+        uint256 index = cycle.lastGain;
+        N1Allocation memory allocation = quoteLevel(N2_DONATION);
+        cycle.personalCredit += allocation.personalGains[index];
+        cycle.upgradeCredit += allocation.upgrade[index];
+        cycle.rootCredit += allocation.repositioning[index];
+        if (index == 1) cycle.upgradeRecipient = upgradeRecipientFor(member);
+        if (index == 4) {
+            cycle.sponsorCredit = allocation.sponsorShare;
+            cycle.gasCredit = allocation.gasShare;
+        }
+
+        ++cycle.lastGain;
+        emit N2DonationRecorded(member, donationReference, cycle.lastGain);
+        if (cycle.lastGain == 6) emit N2Completed(member, cycle.upgradeCredit);
     }
 }

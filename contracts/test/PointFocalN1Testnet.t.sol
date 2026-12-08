@@ -245,6 +245,44 @@ contract PointFocalN1TestnetTest {
         require(recipients.upgradeSponsor == ROOT, "missing root fallback");
     }
 
+    function recordN2Donation(address member, uint256 donationId) private {
+        vm.prank(TREASURY);
+        entry.recordN2TestDonation(member, bytes32(donationId));
+    }
+
+    function testN2CreditsEachDonationWithoutWaitingForPositions() public {
+        uint160 base = 0x500;
+        address member = address(base + 1);
+        for (uint160 i = 1; i <= 7; ++i) {
+            enterFrom(address(base + i), i == 1 ? ROOT : address(base + i / 2));
+        }
+        require(entry.line3Occupied(member) == 0 && entry.line4Occupied(member) == 0, "unexpected N2 placements");
+
+        recordN2Donation(member, 1);
+        (uint8 gain,,, uint256 personal, uint256 reserve,,,) = entry.n2Cycles(member);
+        require(gain == 1 && personal == 0.0054 ether && reserve == 0, "G1 pending");
+
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidOrRepeatedDonation.selector));
+        recordN2Donation(member, 1);
+
+        recordN2Donation(member, 2);
+        (gain,,,, reserve,,,) = entry.n2Cycles(member);
+        require(gain == 2 && reserve == 0.0054 ether, "G2 pending");
+        recordN2Donation(member, 3);
+        recordN2Donation(member, 4);
+        recordN2Donation(member, 5);
+        (gain,,, personal, reserve,,,) = entry.n2Cycles(member);
+        require(gain == 5 && personal == 0.00972 ether && reserve == 0.0162 ether, "G5 pending");
+        recordN2Donation(member, 6);
+        (uint8 lastGain,, address recipient,,, uint256 sponsorPart, uint256 gasPart, uint256 rootPart) =
+            entry.n2Cycles(member);
+        require(lastGain == 6 && recipient == ROOT, "wrong upgrade recipient");
+        require(sponsorPart == 0.000972 ether && gasPart == 0.000108 ether && rootPart == 0.0054 ether, "wrong split");
+
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.N2NotOpen.selector));
+        recordN2Donation(member, 7);
+    }
+
     function testCannotDeployOnMainnet() public {
         vm.chainId(56);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.TestnetOnly.selector, 56));

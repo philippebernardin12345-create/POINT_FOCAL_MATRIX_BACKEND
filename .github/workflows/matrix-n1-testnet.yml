@@ -20,4 +20,8 @@ jobs:
         env:
           FOUNDRY_OPTIMIZER: "true"
         working-directory: contracts
-        run: forge test --use 0.8.28 --match-path test/PointFocalN1Testnet.t.sol -vv
+        run: |
+          set -o pipefail
+          forge test --root "$PWD" --contracts src --use 0.8.28 --match-contract PointFocalN1TestnetTest -vv | tee /tmp/matrix-test-report
+          grep -F '[PASS] testRollUpCreditsOpenAncestorButRetainsWaitingReserve' /tmp/matrix-test-report
+          grep -F '[PASS] testN8FinishesAndWaitsForTwelfthPersonalInvitation' /tmp/matrix-test-report

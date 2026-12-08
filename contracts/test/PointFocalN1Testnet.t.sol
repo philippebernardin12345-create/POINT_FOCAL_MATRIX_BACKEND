@@ -247,7 +247,7 @@ contract PointFocalN1TestnetTest {
 
     function recordN2Donation(address member, uint256 donationId) private {
         vm.prank(TREASURY);
-        entry.recordN2TestDonation(member, bytes32(donationId));
+        entry.recordLevelTestDonation(member, 2, bytes32(donationId));
     }
 
     function testN2CreditsEachDonationWithoutWaitingForPositions() public {
@@ -259,28 +259,50 @@ contract PointFocalN1TestnetTest {
         require(entry.line3Occupied(member) == 0 && entry.line4Occupied(member) == 0, "unexpected N2 placements");
 
         recordN2Donation(member, 1);
-        (uint8 gain,,, uint256 personal, uint256 reserve,,,) = entry.n2Cycles(member);
+        (uint8 gain,,, uint256 personal, uint256 reserve,,,) = entry.laterCycles(member, 2);
         require(gain == 1 && personal == 0.0054 ether && reserve == 0, "G1 pending");
 
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.InvalidOrRepeatedDonation.selector));
         recordN2Donation(member, 1);
 
         recordN2Donation(member, 2);
-        (gain,,,, reserve,,,) = entry.n2Cycles(member);
+        (gain,,,, reserve,,,) = entry.laterCycles(member, 2);
         require(gain == 2 && reserve == 0.0054 ether, "G2 pending");
         recordN2Donation(member, 3);
         recordN2Donation(member, 4);
         recordN2Donation(member, 5);
-        (gain,,, personal, reserve,,,) = entry.n2Cycles(member);
+        (gain,,, personal, reserve,,,) = entry.laterCycles(member, 2);
         require(gain == 5 && personal == 0.00972 ether && reserve == 0.0162 ether, "G5 pending");
         recordN2Donation(member, 6);
         (uint8 lastGain,, address recipient,,, uint256 sponsorPart, uint256 gasPart, uint256 rootPart) =
-            entry.n2Cycles(member);
+            entry.laterCycles(member, 2);
         require(lastGain == 6 && recipient == ROOT, "wrong upgrade recipient");
         require(sponsorPart == 0.000972 ether && gasPart == 0.000108 ether && rootPart == 0.0054 ether, "wrong split");
 
-        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.N2NotOpen.selector));
+        vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.LevelNotOpen.selector));
         recordN2Donation(member, 7);
+    }
+
+    function testImmediateCreditsThroughN4LeaveN5Unfunded() public {
+        uint160 base = 0x600;
+        address member = address(base + 1);
+        for (uint160 i = 1; i <= 7; ++i) {
+            enterFrom(address(base + i), i == 1 ? ROOT : address(base + i / 2));
+        }
+        for (uint8 level = 2; level <= 4; ++level) {
+            for (uint8 gain = 1; gain <= 6; ++gain) {
+                vm.prank(TREASURY);
+                entry.recordLevelTestDonation(member, level, keccak256(abi.encode(level, gain)));
+                (uint8 lastGain, uint8 recordedLevel,,,,,,) = entry.laterCycles(member, level);
+                require(lastGain == gain && recordedLevel == level, "gain not credited immediately");
+            }
+        }
+        (,,, uint256 personal, uint256 reserve, uint256 sponsor, uint256 gasPart, uint256 rootPart) =
+            entry.laterCycles(member, 4);
+        require(personal == 0.08748 ether && reserve == 0.1458 ether, "wrong N4 totals");
+        require(sponsor == 0.008748 ether && gasPart == 0.000972 ether && rootPart == 0.0486 ether, "wrong N4 split");
+        (, uint8 n5Level,,,,,,) = entry.laterCycles(member, 5);
+        require(n5Level == 0, "N5 opened without funding");
     }
 
     function testCannotDeployOnMainnet() public {

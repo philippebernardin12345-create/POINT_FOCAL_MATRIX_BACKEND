@@ -36,8 +36,8 @@ contract PointFocalN1Testnet {
     }
 
     mapping(address member => N1Cycle) public cycles;
-    mapping(address member => N1Cycle) public n2Cycles;
-    mapping(bytes32 donationReference => bool) public n2DonationsRecorded;
+    mapping(address member => mapping(uint8 level => N1Cycle)) public laterCycles;
+    mapping(bytes32 donationReference => bool) public testDonationsRecorded;
     mapping(address member => uint8 slot) public placementSlots;
     mapping(address member => address[8] positions) public line3Positions;
     mapping(address member => uint8 count) public line3Occupied;
@@ -64,7 +64,7 @@ contract PointFocalN1Testnet {
     error InvalidTreasury();
     error InvalidReference();
     error UnknownMember();
-    error N2NotOpen();
+    error LevelNotOpen();
     error TestOperatorRequired();
     error InvalidOrRepeatedDonation();
     error InvalidInvitationSigner();
@@ -82,8 +82,8 @@ contract PointFocalN1Testnet {
     event Line4PositionFilled(address indexed member, uint8 indexed position, address indexed wallet);
 
     event N1GainRecorded(address indexed member, uint8 indexed gain);
-    event N2DonationRecorded(address indexed member, bytes32 indexed donationReference, uint8 indexed gain);
-    event N2Completed(address indexed member, uint256 n3Reserve);
+    event LevelDonationRecorded(address indexed member, bytes32 indexed donationReference, uint8 indexed level, uint8 gain);
+    event LevelCompleted(address indexed member, uint8 indexed level, uint256 upgradeReserve);
     event N2Reached(address indexed member, address indexed upgradeRecipient, uint256 fundedAmount);
 
     constructor(address payable treasury, address root, address signer) {
@@ -228,25 +228,26 @@ contract PointFocalN1Testnet {
         emit N1GainRecorded(member, gain);
         if (gain == 6) {
             cycle.level = 2;
-            n2Cycles[member].level = 2;
+            laterCycles[member][2].level = 2;
             emit N2Reached(member, cycle.upgradeRecipient, cycle.upgradeCredit);
         }
     }
 
-    /// @notice Simulate one incoming N2 donation on testnet and credit its destination immediately.
+    /// @notice Simulate one incoming N2–N4 donation on testnet and credit its destination immediately.
     /// @dev The test operator supplies a unique reference. This entry point does not transfer funds.
-    function recordN2TestDonation(address member, bytes32 donationReference) external {
+    function recordLevelTestDonation(address member, uint8 level, bytes32 donationReference) external {
         if (block.chainid != BSC_TESTNET_CHAIN_ID) revert TestnetOnly(block.chainid);
         if (msg.sender != testTreasury) revert TestOperatorRequired();
-        N1Cycle storage cycle = n2Cycles[member];
-        if (cycle.level != 2 || cycle.lastGain == 6) revert N2NotOpen();
-        if (donationReference == bytes32(0) || n2DonationsRecorded[donationReference]) {
+        if (level < 2 || level > 4) revert LevelNotOpen();
+        N1Cycle storage cycle = laterCycles[member][level];
+        if (cycle.level != level || cycle.lastGain == 6) revert LevelNotOpen();
+        if (donationReference == bytes32(0) || testDonationsRecorded[donationReference]) {
             revert InvalidOrRepeatedDonation();
         }
 
-        n2DonationsRecorded[donationReference] = true;
+        testDonationsRecorded[donationReference] = true;
         uint256 index = cycle.lastGain;
-        N1Allocation memory allocation = quoteLevel(N2_DONATION);
+        N1Allocation memory allocation = quoteLevel(DONATION * 3 ** (level - 1));
         cycle.personalCredit += allocation.personalGains[index];
         cycle.upgradeCredit += allocation.upgrade[index];
         cycle.rootCredit += allocation.repositioning[index];
@@ -257,7 +258,10 @@ contract PointFocalN1Testnet {
         }
 
         ++cycle.lastGain;
-        emit N2DonationRecorded(member, donationReference, cycle.lastGain);
-        if (cycle.lastGain == 6) emit N2Completed(member, cycle.upgradeCredit);
+        emit LevelDonationRecorded(member, donationReference, level, cycle.lastGain);
+        if (cycle.lastGain == 6) {
+            emit LevelCompleted(member, level, cycle.upgradeCredit);
+            if (level < 4) laterCycles[member][level + 1].level = level + 1;
+        }
     }
 }

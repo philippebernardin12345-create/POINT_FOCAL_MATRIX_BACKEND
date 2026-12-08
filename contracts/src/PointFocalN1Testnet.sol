@@ -17,6 +17,13 @@ contract PointFocalN1Testnet {
         uint256 gasShare;
     }
 
+    struct N2Recipients {
+        address member;
+        address upgradeSponsor;
+        address realSponsor;
+        address root;
+    }
+
     struct N1Cycle {
         uint8 lastGain;
         uint8 level;
@@ -54,6 +61,7 @@ contract PointFocalN1Testnet {
     error TestnetOnly(uint256 chainId);
     error InvalidTreasury();
     error InvalidReference();
+    error UnknownMember();
     error InvalidInvitationSigner();
     error InvalidInvitationProof();
     error InvalidSponsor(address sponsor);
@@ -89,6 +97,20 @@ contract PointFocalN1Testnet {
 
     function quoteN2() external pure returns (N1Allocation memory) {
         return quoteLevel(N2_DONATION);
+    }
+
+    /// @notice Preview N2 beneficiaries for an existing member. The gas share is a buffer credit.
+    function previewN2(address member) external view returns (N1Allocation memory, N2Recipients memory) {
+        if (entries[member] == bytes32(0)) revert UnknownMember();
+        return (
+            quoteLevel(N2_DONATION),
+            N2Recipients(member, upgradeRecipientFor(member), realSponsors[member], rootSponsor)
+        );
+    }
+
+    function upgradeRecipientFor(address member) private view returns (address) {
+        address grandparent = realSponsors[realSponsors[member]];
+        return grandparent == address(0) ? rootSponsor : grandparent;
     }
 
     function quoteLevel(uint256 donation) private pure returns (N1Allocation memory allocation) {
@@ -181,8 +203,7 @@ contract PointFocalN1Testnet {
 
     function recordGain(address member, N1Cycle storage cycle, uint8 gain) private {
         if (gain == 2) {
-            address grandparent = realSponsors[realSponsors[member]];
-            cycle.upgradeRecipient = grandparent == address(0) ? rootSponsor : grandparent;
+            cycle.upgradeRecipient = upgradeRecipientFor(member);
         }
 
         N1Allocation memory allocation = quoteN1();

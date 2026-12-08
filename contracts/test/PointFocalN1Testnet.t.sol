@@ -225,6 +225,26 @@ contract PointFocalN1TestnetTest {
             upgrade + a.repositioning[5] == 0.0324 ether, "unbalanced N2");
     }
 
+    function testPreviewN2SeparatesSponsorUpgradeAndRoot() public {
+        address upgradeSponsor = address(0x401);
+        address realSponsor = address(0x402);
+        address member = address(0x403);
+        enterFrom(upgradeSponsor, ROOT);
+        enterFrom(realSponsor, upgradeSponsor);
+        enterFrom(member, realSponsor);
+
+        (PointFocalN1Testnet.N1Allocation memory a, PointFocalN1Testnet.N2Recipients memory recipients) =
+            entry.previewN2(member);
+        require(a.upgrade[1] == 0.0054 ether, "wrong N2 G2");
+        require(recipients.member == member, "wrong member");
+        require(recipients.upgradeSponsor == upgradeSponsor, "wrong upgrade sponsor");
+        require(recipients.realSponsor == realSponsor, "wrong commission recipient");
+        require(recipients.root == ROOT, "wrong repositioning recipient");
+
+        (, recipients) = entry.previewN2(upgradeSponsor);
+        require(recipients.upgradeSponsor == ROOT, "missing root fallback");
+    }
+
     function testCannotDeployOnMainnet() public {
         vm.chainId(56);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.TestnetOnly.selector, 56));

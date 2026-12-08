@@ -99,18 +99,18 @@ contract PointFocalN1Testnet {
     /// @notice Shows the N1 distribution without transferring funds.
     /// @dev The 9% and 1% shares are based on G1 + G5 and deducted from G5.
     function quoteN1() public pure returns (N1Allocation memory) {
-        return quoteLevel(DONATION);
+        return quoteLevel(DONATION, false);
     }
 
     function quoteN2() external pure returns (N1Allocation memory) {
-        return quoteLevel(N2_DONATION);
+        return quoteLevel(N2_DONATION, false);
     }
 
     /// @notice Preview N2 beneficiaries for an existing member. The gas share is a buffer credit.
     function previewN2(address member) external view returns (N1Allocation memory, N2Recipients memory) {
         if (entries[member] == bytes32(0)) revert UnknownMember();
         return (
-            quoteLevel(N2_DONATION),
+            quoteLevel(N2_DONATION, false),
             N2Recipients(member, upgradeRecipientFor(member), realSponsors[member], rootSponsor)
         );
     }
@@ -120,12 +120,18 @@ contract PointFocalN1Testnet {
         return grandparent == address(0) ? rootSponsor : grandparent;
     }
 
-    function quoteLevel(uint256 donation) private pure returns (N1Allocation memory allocation) {
-        uint256 personalGross = donation * 2;
+    function quoteLevel(uint256 donation, bool fourUpgradeGains) private pure returns (N1Allocation memory allocation) {
+        uint256 personalGross = fourUpgradeGains ? donation : donation * 2;
         allocation.sponsorShare = personalGross * 9 / 100;
         allocation.gasShare = personalGross / 100;
-        allocation.personalGains[0] = donation;
-        allocation.personalGains[4] = donation - allocation.sponsorShare - allocation.gasShare;
+        uint256 levy = allocation.sponsorShare + allocation.gasShare;
+        if (fourUpgradeGains) {
+            allocation.personalGains[0] = donation - levy;
+            allocation.upgrade[4] = donation;
+        } else {
+            allocation.personalGains[0] = donation;
+            allocation.personalGains[4] = donation - levy;
+        }
         allocation.upgrade[1] = donation;
         allocation.upgrade[2] = donation;
         allocation.upgrade[3] = donation;
@@ -247,12 +253,12 @@ contract PointFocalN1Testnet {
 
         testDonationsRecorded[donationReference] = true;
         uint256 index = cycle.lastGain;
-        N1Allocation memory allocation = quoteLevel(DONATION * 3 ** (level - 1));
+        N1Allocation memory allocation = quoteLevel(DONATION * 3 ** (level - 1), level == 4);
         cycle.personalCredit += allocation.personalGains[index];
         cycle.upgradeCredit += allocation.upgrade[index];
         cycle.rootCredit += allocation.repositioning[index];
         if (index == 1) cycle.upgradeRecipient = upgradeRecipientFor(member);
-        if (index == 4) {
+        if (index == (level == 4 ? 0 : 4)) {
             cycle.sponsorCredit = allocation.sponsorShare;
             cycle.gasCredit = allocation.gasShare;
         }
@@ -261,7 +267,7 @@ contract PointFocalN1Testnet {
         emit LevelDonationRecorded(member, donationReference, level, cycle.lastGain);
         if (cycle.lastGain == 6) {
             emit LevelCompleted(member, level, cycle.upgradeCredit);
-            if (level < 4) laterCycles[member][level + 1].level = level + 1;
+            laterCycles[member][level + 1].level = level + 1;
         }
     }
 }

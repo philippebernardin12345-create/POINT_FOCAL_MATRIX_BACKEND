@@ -283,7 +283,7 @@ contract PointFocalN1TestnetTest {
         recordN2Donation(member, 7);
     }
 
-    function testImmediateCreditsThroughN4LeaveN5Unfunded() public {
+    function testN4UsesG1LevyAndFundsN5() public {
         uint160 base = 0x600;
         address member = address(base + 1);
         for (uint160 i = 1; i <= 7; ++i) {
@@ -295,14 +295,18 @@ contract PointFocalN1TestnetTest {
                 entry.recordLevelTestDonation(member, level, keccak256(abi.encode(level, gain)));
                 (uint8 lastGain, uint8 recordedLevel,,,,,,) = entry.laterCycles(member, level);
                 require(lastGain == gain && recordedLevel == level, "gain not credited immediately");
+                if (level == 4 && gain == 1) {
+                    (,,, uint256 netG1,, uint256 sponsorG1, uint256 gasG1,) = entry.laterCycles(member, 4);
+                    require(netG1 == 0.04374 ether && sponsorG1 == 0.004374 ether && gasG1 == 0.000486 ether, "levy not applied on G1");
+                }
             }
         }
         (,,, uint256 personal, uint256 reserve, uint256 sponsor, uint256 gasPart, uint256 rootPart) =
             entry.laterCycles(member, 4);
-        require(personal == 0.08748 ether && reserve == 0.1458 ether, "wrong N4 totals");
-        require(sponsor == 0.008748 ether && gasPart == 0.000972 ether && rootPart == 0.0486 ether, "wrong N4 split");
+        require(personal == 0.04374 ether && reserve == 0.1944 ether, "wrong N4 totals");
+        require(sponsor == 0.004374 ether && gasPart == 0.000486 ether && rootPart == 0.0486 ether, "wrong N4 split");
         (, uint8 n5Level,,,,,,) = entry.laterCycles(member, 5);
-        require(n5Level == 0, "N5 opened without funding");
+        require(n5Level == 5, "N5 not opened from G2 to G5");
     }
 
     function testCannotDeployOnMainnet() public {

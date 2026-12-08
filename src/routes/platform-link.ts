@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { AbiCoder, getBytes, keccak256, Signature, Wallet, ZeroAddress } from "ethers";
 import { Router, type Request, type Response } from "express";
 import { createClient } from "@supabase/supabase-js";
 import { env } from "../config/env.js";
@@ -338,5 +339,66 @@ platformLinkRouter.post("/prepare-app-link", async (req, res) => {
   } catch (error) {
     console.error("[PlatformLink] App link handoff failed:", error);
     res.status(500).json({ success: false, code: "HANDOFF_FAILED" });
+  }
+});
+
+platformLinkRouter.post("/n1-invitation-proof", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const contract = env.MATRIX_N1_TESTNET_CONTRACT;
+  const privateKey = env.MATRIX_N1_TESTNET_SIGNER_KEY;
+  if (env.BNB_CHAIN_ID !== 97 || !contract || !privateKey || contract === ZeroAddress) {
+    res.status(503).json({ success: false, code: "N1_TESTNET_SIGNING_UNAVAILABLE" });
+    return;
+  }
+
+  try {
+    const member = await authenticateMatrixMember(req, res);
+    if (!member || !adminClient) return;
+
+    const { data: invitation, error } = await adminClient
+      .from("matrix_signup_invitations")
+      .select("sponsor_id, wallet_address")
+      .eq("member_id", member.id)
+      .maybeSingle();
+    if (error) throw error;
+    if (!invitation || invitation.sponsor_id !== member.sponsor_id ||
+        !["pending", "active"].includes(member.account_status)) {
+      res.status(403).json({ success: false, code: "MATRIX_VERIFIED_INVITATION_REQUIRED" });
+      return;
+    }
+
+    const { data: sponsor, error: sponsorError } = await adminClient
+      .from("member_profiles")
+      .select("wallet_address")
+      .eq("id", invitation.sponsor_id)
+      .maybeSingle();
+    if (sponsorError) throw sponsorError;
+
+    const wallet = String(invitation.wallet_address || "").toLowerCase();
+    const invitedBy = String(sponsor?.wallet_address || "").toLowerCase();
+    const validWallet = (value: string) => /^0x[0-9a-f]{40}$/.test(value) && value !== ZeroAddress;
+    if (!validWallet(wallet) || !validWallet(invitedBy) || wallet === invitedBy) {
+      res.status(409).json({ success: false, code: "MATRIX_INVITATION_WALLET_INVALID" });
+      return;
+    }
+
+    const deadline = Math.floor(Date.now() / 1000) + 300;
+    const memberReference = "0x" + createHash("sha256").update("matrix-n1:" + member.id).digest("hex");
+    const payload = keccak256(AbiCoder.defaultAbiCoder().encode(
+      ["uint256", "address", "address", "bytes32", "address", "uint256"],
+      [97, contract.toLowerCase(), wallet, memberReference, invitedBy, deadline]
+    ));
+    const signature = Signature.from(await new Wallet(privateKey).signMessage(getBytes(payload)));
+
+    res.json({
+      success: true,
+      data: {
+        chainId: 97, contract, wallet, memberReference, invitedBy,
+        proof: { deadline, v: signature.v, r: signature.r, s: signature.s }
+      }
+    });
+  } catch {
+    console.error("[Matrix N1] Unable to issue invitation proof.");
+    res.status(500).json({ success: false, code: "MATRIX_N1_PROOF_FAILED" });
   }
 });

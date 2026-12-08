@@ -175,6 +175,17 @@ revoke all on public.member_link_access from public, anon, authenticated;
 grant select on public.member_profiles to service_role;
 grant select on public.member_link_access to service_role;
 
+-- Store only invitations verified by the signup trigger. Existing profiles
+-- need a separate verified enrollment before a testnet proof can be issued.
+create table public.matrix_signup_invitations (
+  member_id uuid primary key references public.member_profiles(id) on delete cascade,
+  sponsor_id uuid not null references public.member_profiles(id) on delete restrict,
+  wallet_address text not null
+);
+alter table public.matrix_signup_invitations enable row level security;
+revoke all on public.matrix_signup_invitations from public, anon, authenticated, service_role;
+grant select on public.matrix_signup_invitations to service_role;
+
 CREATE OR REPLACE FUNCTION private.create_member_profile()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -257,6 +268,9 @@ begin
     resolved_sponsor_id,
     resolved_root_id
   );
+
+  insert into public.matrix_signup_invitations (member_id, sponsor_id, wallet_address)
+  values (new.id, resolved_sponsor_id, supplied_wallet_address);
 
   return new;
 end;

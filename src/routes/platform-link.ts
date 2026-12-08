@@ -60,7 +60,7 @@ async function authenticateMatrixMember(req: Request, res: Response) {
 
   const { data: member, error: memberError } = await adminClient
     .from("member_profiles")
-    .select("id, sponsor_id, account_status, member_code")
+    .select("id, sponsor_id, account_status, member_code, wallet_address")
     .eq("id", data.user.id)
     .maybeSingle();
 
@@ -400,5 +400,29 @@ platformLinkRouter.post("/n1-invitation-proof", async (req, res) => {
   } catch {
     console.error("[Matrix N1] Unable to issue invitation proof.");
     res.status(500).json({ success: false, code: "MATRIX_N1_PROOF_FAILED" });
+  }
+});
+
+platformLinkRouter.get("/matrix-progress", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    const member = await authenticateMatrixMember(req, res);
+    if (!member || !adminClient) return;
+
+    const { count, error } = await adminClient
+      .from("member_profiles")
+      .select("id", { count: "exact", head: true });
+    if (error) throw error;
+
+    res.json({
+      success: true,
+      data: {
+        wallet: member.wallet_address ?? null,
+        registeredAccounts: count !== null && count >= 500 ? count : null
+      }
+    });
+  } catch {
+    console.error("[Matrix] Unable to load dashboard progress.");
+    res.status(500).json({ success: false, code: "MATRIX_PROGRESS_FAILED" });
   }
 });

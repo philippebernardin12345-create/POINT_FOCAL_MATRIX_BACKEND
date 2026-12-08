@@ -180,6 +180,23 @@ contract PointFocalN1TestnetTest {
         require(lastGain == 6 && level == 2 && upgrade == 0.0054 ether, "third line credited N1");
     }
 
+    function testLine3RecordsAllEightPositions() public {
+        uint160 base = 0x200;
+        address member = address(base + 1);
+        enterFrom(member, ROOT);
+
+        for (uint160 node = 2; node <= 15; ++node) {
+            enterFrom(address(base + node), address(base + node / 2));
+        }
+
+        require(entry.line3Occupied(member) == 8, "wrong line 3 count");
+        for (uint160 position = 0; position < 8; ++position) {
+            require(entry.line3Positions(member, position) == address(base + 8 + position), "wrong line 3 position");
+        }
+        (uint8 lastGain, uint8 level,,, uint256 upgrade,,,) = entry.cycles(member);
+        require(lastGain == 6 && level == 2 && upgrade == 0.0054 ether, "line 3 changed N1");
+    }
+
     function testCannotDeployOnMainnet() public {
         vm.chainId(56);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.TestnetOnly.selector, 56));

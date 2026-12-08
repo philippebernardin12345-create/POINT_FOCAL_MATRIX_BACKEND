@@ -29,6 +29,8 @@ contract PointFocalN1Testnet {
 
     mapping(address member => N1Cycle) public cycles;
     mapping(address member => uint8 slot) public placementSlots;
+    mapping(address member => address[8] positions) public line3Positions;
+    mapping(address member => uint8 count) public line3Occupied;
     mapping(address member => uint8 mask) private occupiedGainSlots;
     mapping(address member => address recipient) public sponsorCreditRecipients;
     struct InvitationProof {
@@ -60,6 +62,7 @@ contract PointFocalN1Testnet {
     event N1Entered(address indexed wallet, bytes32 indexed memberReference, address indexed realSponsor, uint256 amount);
 
     event N1Placed(address indexed wallet, address indexed parent, bool viaFifo);
+    event Line3PositionFilled(address indexed member, uint8 indexed position, address indexed wallet);
 
     event N1GainRecorded(address indexed member, uint8 indexed gain);
     event N2Reached(address indexed member, address indexed upgradeRecipient, uint256 fundedAmount);
@@ -128,6 +131,13 @@ contract PointFocalN1Testnet {
         address grandparent = placementParents[parent];
         if (grandparent != address(0)) {
             recordPlacement(grandparent, 2 + (placementSlots[parent] - 1) * 2 + slot);
+            address ancestor = placementParents[grandparent];
+            if (ancestor != address(0)) {
+                uint8 position = (placementSlots[grandparent] - 1) * 4 + (placementSlots[parent] - 1) * 2 + slot;
+                line3Positions[ancestor][position - 1] = msg.sender;
+                ++line3Occupied[ancestor];
+                emit Line3PositionFilled(ancestor, position, msg.sender);
+            }
         }
     }
 

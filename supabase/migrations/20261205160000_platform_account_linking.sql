@@ -205,7 +205,19 @@ begin
   supplied_km_code := lower(trim(coalesce(new.raw_user_meta_data ->> 'matrix_km_code', '')));
 
   if supplied_km_code <> '' then
-    if supplied_sponsor_code <> '' or supplied_km_code !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}
+    if supplied_sponsor_code <> '' or supplied_km_code !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then
+      raise exception 'INVALID_MATRIX_KM_CODE';
+    end if;
+    select p.id, coalesce(p.root_user_id, p.id)
+      into resolved_sponsor_id, resolved_root_id
+    from public.platform_account_links pal
+    join public.member_profiles p on p.id = pal.matrix_user_id
+    where pal.matrix_km_code = supplied_km_code::uuid and pal.link_status = 'verified';
+
+    if resolved_sponsor_id is null then
+      raise exception 'INVALID_MATRIX_KM_CODE';
+    end if;
+  elsif supplied_sponsor_code <> '' then
     select p.id, coalesce(p.root_user_id, p.id)
       into resolved_sponsor_id, resolved_root_id
     from public.member_profiles p
@@ -223,75 +235,7 @@ begin
       raise exception 'MATRIX_ORDINARY_LINK_INACTIVE';
     end if;
   else
-    select p.id, p.id
-      into resolved_sponsor_id, resolved_root_id
-    from public.member_profiles p
-    where p.id = p.root_user_id
-    order by p.created_at
-    limit 1;
-
-    if resolved_sponsor_id is null then
-      raise exception 'ROOT_ACCOUNT_NOT_CONFIGURED';
-    end if;
-  end if;
-
-  loop
-    generated_code := upper(substr(encode(extensions.gen_random_bytes(5), 'hex'), 1, 8));
-    exit when not exists (
-      select 1 from public.member_profiles p where p.member_code = generated_code
-    );
-  end loop;
-
-  insert into public.member_profiles (
-    id, member_code, display_name, wallet_address, wallet_network, sponsor_id, root_user_id
-  )
-  values (
-    new.id,
-    generated_code,
-    nullif(trim(coalesce(new.raw_user_meta_data ->> 'display_name', '')), ''),
-    supplied_wallet_address,
-    supplied_wallet_network,
-    resolved_sponsor_id,
-    resolved_root_id
-  );
-
-  return new;
-end;
-$function$
- then
-      raise exception 'INVALID_MATRIX_KM_CODE';
-    end if;
-
-    select p.id, coalesce(p.root_user_id, p.id)
-      into resolved_sponsor_id, resolved_root_id
-    from public.platform_account_links pal
-    join public.member_profiles p on p.id = pal.matrix_user_id
-    where pal.matrix_km_code = supplied_km_code::uuid
-      and pal.link_status = 'verified';
-
-    if resolved_sponsor_id is null then
-      raise exception 'INVALID_MATRIX_KM_CODE';
-    end if;
-  elsif supplied_sponsor_code <> '' then
-    select p.id, coalesce(p.root_user_id, p.id)
-      into resolved_sponsor_id, resolved_root_id
-    from public.member_profiles p
-    where p.member_code = supplied_sponsor_code;
-
-    if resolved_sponsor_id is null then
-      raise exception 'INVALID_SPONSOR_CODE';
-    end if;
-  else
-    select p.id, p.id
-      into resolved_sponsor_id, resolved_root_id
-    from public.member_profiles p
-    where p.id = p.root_user_id
-    order by p.created_at
-    limit 1;
-
-    if resolved_sponsor_id is null then
-      raise exception 'ROOT_ACCOUNT_NOT_CONFIGURED';
-    end if;
+    raise exception 'MATRIX_INVITATION_REQUIRED';
   end if;
 
   loop

@@ -66,7 +66,7 @@ contract PointFocalN1TestnetTest {
         enterWithInvitation(entry, address(this), bytes32(0), ROOT, AMOUNT);
     }
 
-    function testFailedTransferRollsBackEntry() public {
+    function testTransferFailureRollsBackEntry() public {
         PointFocalN1Testnet rejectingEntry = new PointFocalN1Testnet(payable(address(new RejectN1Funds())), ROOT, signer);
         vm.expectRevert(abi.encodeWithSelector(PointFocalN1Testnet.TransferFailed.selector));
         enterWithInvitation(rejectingEntry, address(this), MEMBER, ROOT, AMOUNT);

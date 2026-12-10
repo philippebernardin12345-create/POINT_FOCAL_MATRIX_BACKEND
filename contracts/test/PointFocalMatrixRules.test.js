@@ -54,9 +54,10 @@ describe("PointFocalMatrixRules", function () {
     for (const [occupied, slot] of n1Slots.entries()) {
       expect(await rules.nextMatrixSlot(1, occupied)).to.deep.equal(slot);
     }
-    expect(await rules.nextMatrixSlot(2, 7)).to.deep.equal([1n, 8n]);
-    expect(await rules.nextMatrixSlot(2, 8)).to.deep.equal([2n, 1n]);
-    expect(await rules.nextMatrixSlot(2, 23)).to.deep.equal([2n, 16n]);
+    expect(await rules.nextMatrixSlot(2, 7)).to.deep.equal([3n, 8n]);
+    expect(await rules.nextMatrixSlot(2, 8)).to.deep.equal([4n, 1n]);
+    expect(await rules.nextMatrixSlot(2, 23)).to.deep.equal([4n, 16n]);
+    expect(await rules.nextMatrixSlot(2, 0)).to.deep.equal([3n, 1n]);
     await expect(rules.nextMatrixSlot(2, 24)).to.be.revertedWithCustomError(rules, "MatrixFull");
   });
 

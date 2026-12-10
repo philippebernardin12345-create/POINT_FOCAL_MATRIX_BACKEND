@@ -21,6 +21,12 @@ contract PointFocalMatrixRulesHarness {
         return PointFocalMatrixRules.matrixLineCapacities(level);
     }
 
+    function nextMatrixSlot(uint8 level, uint256 occupied)
+        external pure returns (uint8, uint256)
+    {
+        return PointFocalMatrixRules.nextMatrixSlot(level, occupied);
+    }
+
     function gainDestination(uint8 level, uint8 position)
         external
         pure
@@ -62,5 +68,23 @@ contract PointFocalMatrixRulesHarness {
             fundingSponsor,
             root
         );
+    }
+
+    function automaticPurchaseSettlement(uint8 level)
+        external pure returns (uint8, uint256, uint256)
+    {
+        return PointFocalMatrixRules.automaticPurchaseSettlement(level);
+    }
+
+    function leaderBonus(uint8 level, bool leader, bool alreadyGranted)
+        external pure returns (uint8, uint256)
+    {
+        return PointFocalMatrixRules.leaderBonus(level, leader, alreadyGranted);
+    }
+
+    function deductionRecipient(address member, address sponsor, bool acquired)
+        external pure returns (address)
+    {
+        return PointFocalMatrixRules.deductionRecipient(member, sponsor, acquired);
     }
 }

@@ -7,7 +7,7 @@ pragma solidity 0.8.28;
 library PointFocalMatrixRules {
     uint8 internal constant MAX_LEVEL = 12;
 
-    uint256 internal constant BASE_D1 = 0.0018 ether;
+    uint256 internal constant N1_DONATION = 0.0018 ether;
     uint256 internal constant ENTRY_GAS_BUFFER = 0.0002 ether;
 
     enum FundingMode {
@@ -37,20 +37,21 @@ library PointFocalMatrixRules {
     }
 
     error InvalidLevel(uint8 level);
+    error MatrixFull(uint8 level);
 
-    /// @notice D1 for the requested level: x3 through N4, then x4.
+    /// @notice Donation amount for the requested level: x3 through N4, then x4.
     function levelDonation(uint8 level) internal pure returns (uint256 amount) {
         if (level == 0 || level > MAX_LEVEL) revert InvalidLevel(level);
 
-        amount = BASE_D1;
+        amount = N1_DONATION;
         for (uint8 i = 2; i <= level; i++) {
             amount *= (i <= 4) ? 3 : 4;
         }
     }
 
-    /// @notice Entry amount is D1 plus the separate 0.0002 BNB gas-buffer contribution.
+    /// @notice The 0.002 BNB entry is the N1 donation plus the 0.0002 BNB gas seed.
     function initialEntryAmount() internal pure returns (uint256) {
-        return BASE_D1 + ENTRY_GAS_BUFFER;
+        return N1_DONATION + ENTRY_GAS_BUFFER;
     }
 
     /// @notice Matrix capacity per level: two lines, each line grows x4 per level.
@@ -67,6 +68,19 @@ library PointFocalMatrixRules {
         line2 = 4 * multiplier;
     }
 
+    /// @notice Map occupancy at a level to the next genealogy line and column.
+    function nextMatrixSlot(uint8 level, uint256 occupied)
+        internal
+        pure
+        returns (uint8 line, uint256 column)
+    {
+        (uint256 line1, uint256 line2) = matrixLineCapacities(level);
+        uint8 firstLine = level * 2 - 1;
+        if (occupied < line1) return (firstLine, occupied + 1);
+        if (occupied < line1 + line2) return (firstLine + 1, occupied - line1 + 1);
+        revert MatrixFull(level);
+    }
+
     /// @notice Six N1 positions each open six descendant positions: 6 x 6 = 36.
     /// @dev This is the stated propagation count, not the N2 two-line capacity (8 + 16).
     function firstLevelDescendantCount() internal pure returns (uint256) {
@@ -81,9 +95,9 @@ library PointFocalMatrixRules {
     {
         if (level == 0 || level > MAX_LEVEL) revert InvalidLevel(level);
 
-        if (position == GainPosition.G6) return GainDestination.ROOT;
-
         if (level == MAX_LEVEL) return GainDestination.MEMBER;
+
+        if (position == GainPosition.G6) return GainDestination.ROOT;
 
         if (position == GainPosition.G1) return GainDestination.MEMBER;
 
@@ -116,7 +130,7 @@ library PointFocalMatrixRules {
         gasAmount = grossAmount - memberAmount - sponsorAmount;
     }
 
-    /// @notice Selects the recipient of the one-time initial D1 refund.
+    /// @notice Selects the recipient of the one-time refund paid by N1 G1.
     /// @dev KM recipient is the actual funding sponsor, not necessarily the structural sponsor.
     function initialRefundRecipient(
         FundingMode mode,
@@ -127,5 +141,52 @@ library PointFocalMatrixRules {
         if (mode == FundingMode.SELF) return member;
         if (mode == FundingMode.KM) return fundingSponsor;
         return root;
+    }
+
+    /// @notice G1 purchases this many N1 positions and sends their entry cost to the root.
+    function automaticPurchase(uint8 level)
+        internal
+        pure
+        returns (uint8 count, uint256 rootAmount)
+    {
+        if (level == 0 || level > MAX_LEVEL) revert InvalidLevel(level);
+        if (level == 1) return (0, 0);
+        return (level, uint256(level) * initialEntryAmount());
+    }
+
+    /// @notice Quote a leader bonus. The caller tracks claims by member and level.
+    function leaderBonus(uint8 level, bool prelaunchLeader, bool alreadyGranted)
+        internal
+        pure
+        returns (uint8 count, uint256 gasSurplusRequired)
+    {
+        if (level == 0 || level > MAX_LEVEL) revert InvalidLevel(level);
+        if (level < 5 || !prelaunchLeader || alreadyGranted) return (0, 0);
+        count = 25;
+        gasSurplusRequired = uint256(count) * initialEntryAmount();
+    }
+
+    /// @notice For acquired positions the 9% belongs to the position owner.
+    function deductionRecipient(address member, address structuralSponsor, bool acquiredPosition)
+        internal
+        pure
+        returns (address)
+    {
+        return acquiredPosition ? member : structuralSponsor;
+    }
+
+    /// @notice Quote the N2-N12 G1 settlement after any deduction on G1.
+    function automaticPurchaseSettlement(uint8 level)
+        internal
+        pure
+        returns (uint8 count, uint256 rootAmount, uint256 memberAmount)
+    {
+        (count, rootAmount) = automaticPurchase(level);
+        if (count == 0) return (0, 0, 0);
+        memberAmount = levelDonation(level);
+        if (deductionPosition(level) == DeductionPosition.G1) {
+            (memberAmount,,) = splitDeductedGain(memberAmount);
+        }
+        memberAmount -= rootAmount;
     }
 }

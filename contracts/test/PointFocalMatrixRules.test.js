@@ -10,7 +10,7 @@ describe("PointFocalMatrixRules", function () {
     await rules.waitForDeployment();
   });
 
-  it("calculates D1 progression x3 through N4 then x4 through N12", async function () {
+  it("calculates donation progression x3 through N4 then x4 through N12", async function () {
     const expected = [
       "1800000000000000",
       "5400000000000000",
@@ -106,7 +106,7 @@ describe("PointFocalMatrixRules", function () {
     expect(member + sponsor + gas).to.equal(10000n);
   });
 
-  it("selects the one-time initial D1 refund recipient by funding mode", async function () {
+  it("routes the one-time N1 G1 refund by funding mode", async function () {
     const [member, sponsor, root] = await ethers.getSigners();
 
     expect(await rules.initialRefundRecipient(0, member.address, sponsor.address, root.address))

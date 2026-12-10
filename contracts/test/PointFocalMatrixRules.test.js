@@ -70,11 +70,11 @@ describe("PointFocalMatrixRules", function () {
     }
   });
 
-  it("routes G1 through G5 to the member and G6 to the root at N12", async function () {
+  it("routes all six gains to the member at N12", async function () {
     for (let position = 0; position <= 4; position++) {
       expect(await rules.gainDestination(12, position)).to.equal(0n);
     }
-    expect(await rules.gainDestination(12, 5)).to.equal(2n);
+    expect(await rules.gainDestination(12, 5)).to.equal(0n);
   });
 
   it("deducts G5 at N1-N4 and G1 at N5-N12", async function () {

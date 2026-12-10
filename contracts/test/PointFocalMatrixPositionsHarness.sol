@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.28;
+
+import "../libraries/PointFocalMatrixPositions.sol";
+
+/// @dev Test adapter for trusted settlement calls. Deploy only in tests.
+contract PointFocalMatrixPositionsHarness {
+    using PointFocalMatrixPositions for PointFocalMatrixPositions.Ledger;
+
+    PointFocalMatrixPositions.Ledger private ledger;
+
+    function openEntry(bytes32 memberId) external {
+        ledger.openEntry(memberId);
+    }
+
+    function advance(uint256 positionId) external {
+        ledger.advance(positionId);
+    }
+
+    function settle(uint256 positionId, uint8 level, PointFocalMatrixRules.GainPosition gain) external {
+        ledger.recordSettledGain(positionId, level, gain);
+    }
+
+    function fundBonus(bytes32 memberId, uint8 level, bool prelaunchLeader) external {
+        ledger.recordFundedLeaderBonus(memberId, level, prelaunchLeader);
+    }
+
+    function position(uint256 id)
+        external
+        view
+        returns (bytes32 memberId, uint256 sourceId, uint8 level, uint8 origin, bool closed)
+    {
+        PointFocalMatrixPositions.Position storage item = ledger.positions[id];
+        return (item.memberId, item.sourcePositionId, item.highestLevel, uint8(item.origin), item.closed);
+    }
+
+    function counts(bytes32 memberId) external view returns (uint256 total, uint256 active) {
+        return (ledger.lastPositionId, ledger.activeCount[memberId]);
+    }
+}

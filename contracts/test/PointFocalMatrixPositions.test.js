@@ -36,7 +36,7 @@ describe("PointFocalMatrixPositions", function () {
     await expect(ledger.fundBonus(member, 5, true)).to.be.revertedWithCustomError(ledger, "BonusUnavailable");
   });
 
-  it("keeps acquired positions active after N12 closes without a G6 reposition", async function () {
+  it("closes N12 after G6 creates the final reposition", async function () {
     for (let level = 1; level <= 12; level++) {
       if (level > 1) await ledger.advance(1);
       for (let gain = 0; gain < 6; gain++) {
@@ -47,9 +47,10 @@ describe("PointFocalMatrixPositions", function () {
     expect(await ledger.counts(member)).to.deep.equal([89n, 89n]);
     expect((await ledger.position(1)).closed).to.equal(false);
     await ledger.settle(1, 12, 5);
-    expect(await ledger.counts(member)).to.deep.equal([89n, 88n]);
+    expect(await ledger.counts(member)).to.deep.equal([90n, 89n]);
     expect((await ledger.position(1)).closed).to.equal(true);
     expect(await ledger.position(89)).to.deep.equal([member, 1n, 1n, 1n, false]);
+    expect(await ledger.position(90)).to.deep.equal([member, 1n, 1n, 2n, false]);
     await expect(ledger.settle(1, 12, 5)).to.be.revertedWithCustomError(ledger, "PositionClosed");
   });
 });

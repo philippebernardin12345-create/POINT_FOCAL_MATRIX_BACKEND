@@ -11,6 +11,7 @@ library PointFocalMatrixTreasury {
 
     struct State {
         uint256 gasReserve;
+        uint256 gasSurplus;
         mapping(uint256 => mapping(uint8 => uint256)) donationCredit;
         mapping(uint256 => uint256) upgradeReserve;
         mapping(address => uint256) withdrawable;
@@ -20,6 +21,7 @@ library PointFocalMatrixTreasury {
     error IncorrectEntryAmount();
     error EntryAlreadyFunded();
     error InsufficientDonationCredit();
+    error InsufficientGasReserve();
     error InvalidRecipient();
     error NothingToWithdraw();
     error WithdrawalFailed();
@@ -35,6 +37,22 @@ library PointFocalMatrixTreasury {
         state.gasReserve += received - donation;
     }
 
+    /// @notice Fund a leader's level bonus from the existing gas reserve.
+    function fundLeaderBonus(
+        State storage state,
+        PointFocalMatrixPositions.Ledger storage ledger,
+        bytes32 memberId,
+        uint8 level,
+        bool prelaunchLeader
+    ) internal {
+        (, uint256 cost) = PointFocalMatrixRules.leaderBonus(level, prelaunchLeader, false);
+        if (state.gasSurplus < cost) revert InsufficientGasReserve();
+        uint256 firstPosition = ledger.lastPositionId + 1;
+        ledger.recordFundedLeaderBonus(memberId, level, prelaunchLeader);
+        state.gasSurplus -= cost;
+        _fundPositionRange(state, firstPosition, ledger.lastPositionId);
+    }
+
     /// @notice Allocate one funded donation and record its verified placement atomically.
     function settle(
         State storage state,
@@ -48,9 +66,13 @@ library PointFocalMatrixTreasury {
         uint256 amount = PointFocalMatrixRules.levelDonation(level);
         uint256 available = state.donationCredit[payingPositionId][level];
         if (available < amount) revert InsufficientDonationCredit();
+        if (ledger.positions[positionId].origin == PointFocalMatrixPositions.Origin.LeaderBonus) {
+            recipients.fundingMode = PointFocalMatrixRules.FundingMode.GAS_SURPLUS;
+        }
         PointFocalMatrixSettlement.Distribution memory distribution =
             PointFocalMatrixSettlement.quote(level, gain, recipients);
 
+        uint256 firstPosition = ledger.lastPositionId + 1;
         state.donationCredit[payingPositionId][level] = available - amount;
         ledger.recordPlacedGain(positionId, level, gain, payingPositionId);
         if (distribution.upgradeAmount != 0) {
@@ -65,7 +87,13 @@ library PointFocalMatrixTreasury {
         }
         state.gasReserve += distribution.gasAmount;
         _credit(state, recipients.member, distribution.memberAmount);
-        _credit(state, recipients.root, distribution.rootAmount);
+        if (distribution.positionsPurchased == 0) {
+            _credit(state, recipients.root, distribution.rootAmount);
+        } else {
+            // Root is the purchase counterparty. Apply its purchase proceeds to
+            // the new entries in this transaction, leaving no duplicate credit.
+            _fundPositionRange(state, firstPosition, ledger.lastPositionId);
+        }
         _credit(state, distribution.deductionRecipient, distribution.deductionAmount);
         _credit(state, distribution.refundRecipient, distribution.refundAmount);
     }
@@ -77,6 +105,12 @@ library PointFocalMatrixTreasury {
         state.withdrawable[recipient] = 0;
         (bool sent,) = recipient.call{value: amount}("");
         if (!sent) revert WithdrawalFailed();
+    }
+
+    function _fundPositionRange(State storage state, uint256 firstPosition, uint256 lastPosition) private {
+        for (uint256 positionId = firstPosition; positionId <= lastPosition; positionId++) {
+            fundEntry(state, positionId, PointFocalMatrixRules.initialEntryAmount());
+        }
     }
 
     function _credit(State storage state, address recipient, uint256 amount) private {

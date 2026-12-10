@@ -29,11 +29,8 @@ library PointFocalMatrixTreasury {
     /// @notice Allocate the exact BNB entry payment received by the calling contract.
     function fundEntry(State storage state, uint256 positionId, uint256 received) internal {
         if (received != PointFocalMatrixRules.initialEntryAmount()) revert IncorrectEntryAmount();
-        if (state.fundedEntries[positionId]) revert EntryAlreadyFunded();
-
-        state.fundedEntries[positionId] = true;
         uint256 donation = PointFocalMatrixRules.levelDonation(1);
-        state.donationCredit[positionId][1] = donation;
+        _fundN1Donation(state, positionId, donation);
         state.gasReserve += received - donation;
     }
 
@@ -87,12 +84,13 @@ library PointFocalMatrixTreasury {
         }
         state.gasReserve += distribution.gasAmount;
         _credit(state, recipients.member, distribution.memberAmount);
-        if (distribution.positionsPurchased == 0) {
-            _credit(state, recipients.root, distribution.rootAmount);
-        } else {
-            // Root is the purchase counterparty. Apply its purchase proceeds to
-            // the new entries in this transaction, leaving no duplicate credit.
+        if (distribution.positionsPurchased != 0) {
+            // Apply root's purchase proceeds to the new entries.
             _fundPositionRange(state, firstPosition, ledger.lastPositionId);
+        } else if (distribution.repositions) {
+            uint256 donation = PointFocalMatrixRules.levelDonation(1);
+            _fundN1Donation(state, firstPosition, donation);
+            _credit(state, recipients.root, distribution.rootAmount - donation);
         }
         _credit(state, distribution.deductionRecipient, distribution.deductionAmount);
         _credit(state, distribution.refundRecipient, distribution.refundAmount);
@@ -105,6 +103,13 @@ library PointFocalMatrixTreasury {
         state.withdrawable[recipient] = 0;
         (bool sent,) = recipient.call{value: amount}("");
         if (!sent) revert WithdrawalFailed();
+    }
+
+    function _fundN1Donation(State storage state, uint256 positionId, uint256 donation) private {
+        if (state.fundedEntries[positionId]) revert EntryAlreadyFunded();
+
+        state.fundedEntries[positionId] = true;
+        state.donationCredit[positionId][1] = donation;
     }
 
     function _fundPositionRange(State storage state, uint256 firstPosition, uint256 lastPosition) private {

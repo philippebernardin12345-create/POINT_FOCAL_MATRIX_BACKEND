@@ -119,6 +119,9 @@ library PointFocalMatrixPositions {
             } else {
                 ledger.placement.place(level, positionId);
             }
+            if (level == 1 && !destinations.registered[positionId]) {
+                ledger.placement.registerMatrix(level, positionId);
+            }
             waiting.head++;
             placed++;
         }

@@ -55,4 +55,55 @@ describe("PointFocalMatrixTreasury", function () {
     await treasury.settle(3, 5, recipients);
     expect(await treasury.progression()).to.deep.equal([2n, 0n, ethers.parseEther("0.0054")]);
   });
+  it("uses G1 purchase proceeds to back both new positions without duplicating the root balance", async function () {
+    const [root, member] = await ethers.getSigners();
+    const factory = await ethers.getContractFactory("PointFocalMatrixTreasuryHarness");
+    const treasury = await factory.deploy(ethers.id("root"));
+    await treasury.fixtureLevelTwo(ethers.id("payer"), { value: ethers.parseEther("0.0054") });
+    await treasury.settleFirstN2(2, {
+      member: member.address,
+      structuralSponsor: ethers.ZeroAddress,
+      fundingSponsor: ethers.ZeroAddress,
+      root: root.address,
+      acquiredPosition: false,
+      fundingMode: 0
+    });
+
+    const reserve = ethers.parseEther("0.0004");
+    const donation = ethers.parseEther("0.0018");
+    expect(await treasury.balances(3, root.address)).to.deep.equal([donation, reserve, 0n]);
+    expect(await treasury.balances(4, member.address)).to.deep.equal([donation, reserve, ethers.parseEther("0.0014")]);
+  });
+
+  it("funds all 25 bonus positions from gas and retains each entry seed", async function () {
+    const [root] = await ethers.getSigners();
+    const factory = await ethers.getContractFactory("PointFocalMatrixTreasuryHarness");
+    const member = ethers.id("root");
+    const treasury = await factory.deploy(member);
+    await treasury.fixtureLeaderLevelFive();
+    await expect(treasury.claimBonus(member)).to.be.revertedWithCustomError(treasury, "InsufficientGasReserve");
+
+    await treasury.depositGas({ value: ethers.parseEther("0.100") });
+    await treasury.claimBonus(member);
+    const reserve = ethers.parseEther("0.005");
+    const donation = ethers.parseEther("0.0018");
+    expect(await treasury.balances(2, root.address)).to.deep.equal([donation, reserve, 0n]);
+    expect(await treasury.balances(26, root.address)).to.deep.equal([donation, reserve, 0n]);
+    expect(await treasury.balances(27, root.address)).to.deep.equal([0n, reserve, 0n]);
+    await expect(treasury.claimBonus(member)).to.be.revertedWithCustomError(treasury, "BonusUnavailable");
+    expect(await treasury.gasSurplus()).to.equal(ethers.parseEther("0.050"));
+
+    const [, recipient] = await ethers.getSigners();
+    await treasury.placeN1(7);
+    await treasury.settleBonusG1(2, 8, {
+      member: recipient.address,
+      structuralSponsor: ethers.ZeroAddress,
+      fundingSponsor: ethers.ZeroAddress,
+      root: root.address,
+      acquiredPosition: true,
+      fundingMode: 0
+    });
+    expect(await treasury.balances(8, root.address)).to.deep.equal([0n, reserve, donation]);
+    expect(await treasury.balances(8, recipient.address)).to.deep.equal([0n, reserve, 0n]);
+  });
 });

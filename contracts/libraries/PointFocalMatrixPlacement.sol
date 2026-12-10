@@ -22,6 +22,7 @@ library PointFocalMatrixPlacement {
         Matrix[] matrices;
         mapping(uint256 => bool) registered;
         mapping(uint256 => Slot) placements;
+        mapping(uint256 => mapping(uint8 => uint256)) gainPayers;
     }
 
     struct State {
@@ -124,10 +125,9 @@ library PointFocalMatrixPlacement {
         emit PositionPlaced(level, positionId, slot.matrixPositionId, line, column);
         uint8 gainCount = uint8(PointFocalMatrixRules.GainPosition.G6) + 1;
         if (matrix.occupied <= gainCount) {
-            emit GainTriggered(
-                level, slot.matrixPositionId, positionId,
-                PointFocalMatrixRules.GainPosition(matrix.occupied - 1)
-            );
+            uint8 gainIndex = uint8(matrix.occupied - 1);
+            queue.gainPayers[slot.matrixPositionId][gainIndex] = positionId;
+            emit GainTriggered(level, slot.matrixPositionId, positionId, PointFocalMatrixRules.GainPosition(gainIndex));
         }
     }
 }

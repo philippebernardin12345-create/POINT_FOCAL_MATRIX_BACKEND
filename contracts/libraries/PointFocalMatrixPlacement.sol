@@ -41,6 +41,13 @@ library PointFocalMatrixPlacement {
         uint256 column
     );
 
+    event GainTriggered(
+        uint8 indexed level,
+        uint256 indexed matrixPositionId,
+        uint256 indexed arrivingPositionId,
+        PointFocalMatrixRules.GainPosition gain
+    );
+
     function registerMatrix(State storage state, uint8 level, uint256 matrixPositionId) internal {
         PointFocalMatrixRules.matrixLineCapacities(level);
         if (matrixPositionId == 0) revert InvalidPosition();
@@ -69,5 +76,12 @@ library PointFocalMatrixPlacement {
         if (matrix.occupied == topCapacity + bottomCapacity) queue.head++;
 
         emit PositionPlaced(level, positionId, slot.matrixPositionId, line, column);
+        uint8 gainCount = uint8(PointFocalMatrixRules.GainPosition.G6) + 1;
+        if (matrix.occupied <= gainCount) {
+            emit GainTriggered(
+                level, slot.matrixPositionId, positionId,
+                PointFocalMatrixRules.GainPosition(matrix.occupied - 1)
+            );
+        }
     }
 }

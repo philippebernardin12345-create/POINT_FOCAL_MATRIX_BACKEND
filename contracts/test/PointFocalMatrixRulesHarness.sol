@@ -21,6 +21,12 @@ contract PointFocalMatrixRulesHarness {
         return PointFocalMatrixRules.matrixLineCapacities(level);
     }
 
+    function nextMatrixSlot(uint8 level, uint256 occupied)
+        external pure returns (uint8, uint256)
+    {
+        return PointFocalMatrixRules.nextMatrixSlot(level, occupied);
+    }
+
     function gainDestination(uint8 level, uint8 position)
         external
         pure

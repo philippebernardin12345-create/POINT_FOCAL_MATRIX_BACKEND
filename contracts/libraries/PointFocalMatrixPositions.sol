@@ -2,11 +2,14 @@
 pragma solidity 0.8.28;
 
 import "./PointFocalMatrixRules.sol";
+import "./PointFocalMatrixPlacement.sol";
 
 /// @notice Position accounting shared by the settlement engine.
 /// @dev The calling contract authenticates members and settles funds in the same
-/// transaction as these calls. This library holds no funds and assigns no matrix slots.
+/// transaction as these calls. This library tracks positions and their placement.
 library PointFocalMatrixPositions {
+    using PointFocalMatrixPlacement for PointFocalMatrixPlacement.State;
+
     uint8 private constant ALL_GAINS = 0x3f;
 
     enum Origin {
@@ -26,8 +29,15 @@ library PointFocalMatrixPositions {
         mapping(uint8 => uint8) settledGains;
     }
 
+    struct PendingPlacements {
+        uint256 head;
+        uint256[] positionIds;
+    }
+
     struct Ledger {
         uint256 lastPositionId;
+        PointFocalMatrixPlacement.State placement;
+        mapping(uint8 => PendingPlacements) waiting;
         mapping(uint256 => Position) positions;
         mapping(bytes32 => uint256) activeCount;
         mapping(bytes32 => uint16) reachedLevels;
@@ -49,6 +59,7 @@ library PointFocalMatrixPositions {
         uint256 indexed sourcePositionId
     );
     event PositionClosedAtN12(uint256 indexed positionId);
+    event PositionQueued(uint8 indexed level, uint256 indexed positionId);
 
     function openEntry(Ledger storage ledger, bytes32 memberId) internal returns (uint256) {
         if (memberId == bytes32(0)) revert InvalidMember();
@@ -62,6 +73,35 @@ library PointFocalMatrixPositions {
 
         position.highestLevel++;
         ledger.reachedLevels[position.memberId] |= _levelBit(position.highestLevel);
+        _enqueue(ledger, position.highestLevel, positionId);
+    }
+
+    /// @notice Mark an active position's matrix as open to receive placements.
+    /// @dev The calling contract decides when its matrix opens.
+    function openMatrix(Ledger storage ledger, uint8 level, uint256 positionId) internal {
+        Position storage position = _activePosition(ledger, positionId);
+        if (level == 0 || level > position.highestLevel) revert LevelNotReached();
+        ledger.placement.registerMatrix(level, positionId);
+    }
+
+    /// @notice Assign waiting positions in arrival order, with bounded work per call.
+    function placeWaitingPositions(Ledger storage ledger, uint8 level, uint256 limit)
+        internal
+        returns (uint256 placed)
+    {
+        PointFocalMatrixRules.matrixLineCapacities(level);
+        PendingPlacements storage waiting = ledger.waiting[level];
+        PointFocalMatrixPlacement.LevelQueue storage destinations = ledger.placement.queues[level];
+
+        while (
+            placed < limit && waiting.head < waiting.positionIds.length
+                && destinations.head < destinations.matrices.length
+        ) {
+            uint256 positionId = waiting.positionIds[waiting.head];
+            ledger.placement.place(level, positionId);
+            waiting.head++;
+            placed++;
+        }
     }
 
     /// @notice Record a gain after its distribution and any required root payment.
@@ -139,6 +179,12 @@ library PointFocalMatrixPositions {
         ledger.activeCount[memberId]++;
         ledger.reachedLevels[memberId] |= _levelBit(1);
         emit PositionOpened(positionId, memberId, origin, sourcePositionId);
+        _enqueue(ledger, 1, positionId);
+    }
+
+    function _enqueue(Ledger storage ledger, uint8 level, uint256 positionId) private {
+        ledger.waiting[level].positionIds.push(positionId);
+        emit PositionQueued(level, positionId);
     }
 
     function _activePosition(Ledger storage ledger, uint256 positionId)

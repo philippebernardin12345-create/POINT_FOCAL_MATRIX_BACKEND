@@ -11,6 +11,22 @@ describe("PointFocalMatrixPositions", function () {
     await ledger.openEntry(member);
   });
 
+  it("seeds N1 without consuming a slot and settles G1 only for the first placement", async function () {
+    const factory = await ethers.getContractFactory("PointFocalMatrixPositionsHarness");
+    const initialized = await factory.deploy();
+    await initialized.initializeRoot(member);
+    await expect(initialized.initializeRoot(member)).to.be.revertedWithCustomError(initialized, "RootAlreadyInitialized");
+    await initialized.openInvitedEntry(ethers.id("first-invite"), 1);
+    await expect(initialized.settlePlaced(1, 1, 0, 2)).to.be.revertedWithCustomError(initialized, "InvalidGainPayer");
+
+    await initialized.placeWaiting(1, 1);
+    expect(await initialized.placement(1, 1)).to.deep.equal([0n, 0n, 0n]);
+    expect(await initialized.placement(1, 2)).to.deep.equal([1n, 1n, 1n]);
+    await expect(initialized.settlePlaced(1, 1, 0, 1)).to.be.revertedWithCustomError(initialized, "InvalidGainPayer");
+    await initialized.settlePlaced(1, 1, 0, 2);
+    await expect(initialized.settlePlaced(1, 1, 0, 2)).to.be.revertedWithCustomError(initialized, "GainAlreadySettled");
+  });
+
   it("opens purchases on G1 once and lets those positions buy their own positions", async function () {
     await ledger.advance(1);
     await ledger.settle(1, 2, 0);

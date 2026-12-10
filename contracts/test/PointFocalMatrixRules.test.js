@@ -70,11 +70,11 @@ describe("PointFocalMatrixRules", function () {
     }
   });
 
-  it("routes G1-G5 to the member and G6 to root at N12", async function () {
+  it("routes all six gains to the member at N12", async function () {
     for (let position = 0; position <= 4; position++) {
       expect(await rules.gainDestination(12, position)).to.equal(0n);
     }
-    expect(await rules.gainDestination(12, 5)).to.equal(2n);
+    expect(await rules.gainDestination(12, 5)).to.equal(0n);
   });
 
   it("deducts G5 at N1-N4 and G1 at N5-N12", async function () {
@@ -108,5 +108,42 @@ describe("PointFocalMatrixRules", function () {
   it("rejects invalid levels", async function () {
     await expect(rules.levelDonation(0)).to.be.revertedWithCustomError(rules, "InvalidLevel");
     await expect(rules.levelDonation(13)).to.be.revertedWithCustomError(rules, "InvalidLevel");
+  });
+
+  it("funds each automatic purchase from G1 after any G1 deduction", async function () {
+    expect(await rules.automaticPurchaseSettlement(1)).to.deep.equal([0n, 0n, 0n]);
+    expect(await rules.automaticPurchaseSettlement(2)).to.deep.equal([
+      2n, ethers.parseEther("0.004"), ethers.parseEther("0.0014")
+    ]);
+    expect(await rules.automaticPurchaseSettlement(5)).to.deep.equal([
+      5n, ethers.parseEther("0.010"), ethers.parseEther("0.16496")
+    ]);
+    const [count, rootAmount, memberAmount] = await rules.automaticPurchaseSettlement(12);
+    expect(count).to.equal(12n);
+    expect(rootAmount).to.equal(ethers.parseEther("0.024"));
+    expect(memberAmount + rootAmount).to.equal(ethers.parseEther("2866.54464"));
+  });
+
+  it("quotes 200 gas-funded positions for a leader across N5 to N12", async function () {
+    expect(await rules.leaderBonus(4, true, false)).to.deep.equal([0n, 0n]);
+    expect(await rules.leaderBonus(5, false, false)).to.deep.equal([0n, 0n]);
+    expect(await rules.leaderBonus(5, true, true)).to.deep.equal([0n, 0n]);
+    let positions = 0n;
+    let funding = 0n;
+    for (let level = 5; level <= 12; level++) {
+      const [count, amount] = await rules.leaderBonus(level, true, false);
+      positions += count;
+      funding += amount;
+    }
+    expect(positions).to.equal(200n);
+    expect(funding).to.equal(ethers.parseEther("0.4"));
+  });
+
+  it("routes the 9% share to the owner of an acquired position", async function () {
+    const [member, sponsor] = await ethers.getSigners();
+    expect(await rules.deductionRecipient(member.address, sponsor.address, true))
+      .to.equal(member.address);
+    expect(await rules.deductionRecipient(member.address, sponsor.address, false))
+      .to.equal(sponsor.address);
   });
 });

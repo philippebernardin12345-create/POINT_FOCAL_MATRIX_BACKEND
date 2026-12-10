@@ -9,6 +9,16 @@ contract PointFocalMatrixPositionsHarness {
 
     PointFocalMatrixPositions.Ledger private ledger;
 
+    function initializeRoot(bytes32 memberId) external {
+        ledger.initializeRoot(memberId);
+    }
+
+    function settlePlaced(
+        uint256 positionId, uint8 level, PointFocalMatrixRules.GainPosition gain, uint256 payingPositionId
+    ) external {
+        ledger.recordPlacedGain(positionId, level, gain, payingPositionId);
+    }
+
     function openEntry(bytes32 memberId) external {
         ledger.openEntry(memberId);
     }

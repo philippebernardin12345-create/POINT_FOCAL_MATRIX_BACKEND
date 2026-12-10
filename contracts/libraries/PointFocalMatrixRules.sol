@@ -81,9 +81,9 @@ library PointFocalMatrixRules {
     {
         if (level == 0 || level > MAX_LEVEL) revert InvalidLevel(level);
 
-        if (level == MAX_LEVEL) return GainDestination.MEMBER;
-
         if (position == GainPosition.G6) return GainDestination.ROOT;
+
+        if (level == MAX_LEVEL) return GainDestination.MEMBER;
 
         if (position == GainPosition.G1) return GainDestination.MEMBER;
 

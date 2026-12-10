@@ -49,6 +49,17 @@ describe("PointFocalMatrixRules", function () {
     expect(capacities[1]).to.equal(64n);
   });
 
+  it("fills both lines from left to right, starting with the top line", async function () {
+    const n1Slots = [[1n, 1n], [1n, 2n], [2n, 1n], [2n, 2n], [2n, 3n], [2n, 4n]];
+    for (const [occupied, slot] of n1Slots.entries()) {
+      expect(await rules.nextMatrixSlot(1, occupied)).to.deep.equal(slot);
+    }
+    expect(await rules.nextMatrixSlot(2, 7)).to.deep.equal([1n, 8n]);
+    expect(await rules.nextMatrixSlot(2, 8)).to.deep.equal([2n, 1n]);
+    expect(await rules.nextMatrixSlot(2, 23)).to.deep.equal([2n, 16n]);
+    await expect(rules.nextMatrixSlot(2, 24)).to.be.revertedWithCustomError(rules, "MatrixFull");
+  });
+
   it("routes gains at N1-N4 as G1 member, G2-G4 upgrade, G5 member, G6 root", async function () {
     for (let level = 1; level <= 4; level++) {
       expect(await rules.gainDestination(level, 0)).to.equal(0n);

@@ -69,11 +69,57 @@ library PointFocalMatrixPlacement {
         if (queue.head == queue.matrices.length) revert NoAvailableMatrix(level);
 
         Matrix storage matrix = queue.matrices[queue.head];
+        return _assign(queue, matrix, level, positionId, topCapacity + bottomCapacity);
+    }
+
+    /// @notice Place an N1 invite in the sponsor branch rather than the global queue.
+    /// @dev Select the oldest open matrix in that branch, starting with the sponsor.
+    function placeInvite(State storage state, uint256 positionId, uint256 sponsorPositionId)
+        internal
+        returns (bool placed)
+    {
+        if (positionId == 0 || sponsorPositionId == 0 || positionId == sponsorPositionId) {
+            revert InvalidPosition();
+        }
+        LevelQueue storage queue = state.queues[1];
+        if (queue.placements[positionId].matrixPositionId != 0) revert PositionAlreadyPlaced();
+        (uint256 topCapacity, uint256 bottomCapacity) = PointFocalMatrixRules.matrixLineCapacities(1);
+        uint256 capacity = topCapacity + bottomCapacity;
+        for (uint256 index = queue.head; index < queue.matrices.length; index++) {
+            Matrix storage matrix = queue.matrices[index];
+            if (matrix.occupied == capacity) continue;
+            if (_belongsToBranch(queue, matrix.positionId, sponsorPositionId)) {
+                _assign(queue, matrix, 1, positionId, capacity);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function _belongsToBranch(LevelQueue storage queue, uint256 positionId, uint256 sponsorPositionId)
+        private
+        view
+        returns (bool)
+    {
+        for (uint256 depth = 0; positionId != 0 && depth < queue.matrices.length; depth++) {
+            if (positionId == sponsorPositionId) return true;
+            uint256 parent = queue.placements[positionId].matrixPositionId;
+            if (parent == positionId) return false;
+            positionId = parent;
+        }
+        return false;
+    }
+
+    function _assign(
+        LevelQueue storage queue, Matrix storage matrix, uint8 level, uint256 positionId, uint256 capacity
+    ) private returns (Slot memory slot) {
         (uint8 line, uint256 column) = PointFocalMatrixRules.nextMatrixSlot(level, matrix.occupied);
         slot = Slot({matrixPositionId: matrix.positionId, line: line, column: column});
         queue.placements[positionId] = slot;
         matrix.occupied++;
-        if (matrix.occupied == topCapacity + bottomCapacity) queue.head++;
+        while (queue.head < queue.matrices.length && queue.matrices[queue.head].occupied == capacity) {
+            queue.head++;
+        }
 
         emit PositionPlaced(level, positionId, slot.matrixPositionId, line, column);
         uint8 gainCount = uint8(PointFocalMatrixRules.GainPosition.G6) + 1;

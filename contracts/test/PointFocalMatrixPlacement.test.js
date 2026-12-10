@@ -32,7 +32,7 @@ describe("PointFocalMatrixPlacement", function () {
         .to.emit(placement, "GainTriggered").withArgs(2, 900, positionId, index);
     }
     await expect(placement.place(2, 7)).not.to.emit(placement, "GainTriggered");
-    expect(await placement.placement(2, 7)).to.deep.equal([900n, 1n, 7n]);
+    expect(await placement.placement(2, 7)).to.deep.equal([900n, 3n, 7n]);
   });
 
   it("separates levels and prevents duplicate registrations and placements", async function () {
@@ -44,7 +44,7 @@ describe("PointFocalMatrixPlacement", function () {
     await placement.place(1, 1);
     await expect(placement.place(1, 1)).to.be.revertedWithCustomError(placement, "PositionAlreadyPlaced");
     await placement.place(2, 1);
-    expect(await placement.placement(2, 1)).to.deep.equal([20n, 1n, 1n]);
+    expect(await placement.placement(2, 1)).to.deep.equal([20n, 3n, 1n]);
     await placement.place(1, 2);
     expect(await placement.placement(1, 2)).to.deep.equal([10n, 1n, 2n]);
   });

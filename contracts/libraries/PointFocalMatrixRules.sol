@@ -81,9 +81,9 @@ library PointFocalMatrixRules {
     {
         if (level == 0 || level > MAX_LEVEL) revert InvalidLevel(level);
 
-        if (position == GainPosition.G6) return GainDestination.ROOT;
-
         if (level == MAX_LEVEL) return GainDestination.MEMBER;
+
+        if (position == GainPosition.G6) return GainDestination.ROOT;
 
         if (position == GainPosition.G1) return GainDestination.MEMBER;
 
@@ -127,5 +127,52 @@ library PointFocalMatrixRules {
         if (mode == FundingMode.SELF) return member;
         if (mode == FundingMode.KM) return fundingSponsor;
         return root;
+    }
+
+    /// @notice G1 purchases this many N1 positions and sends their entry cost to the root.
+    function automaticPurchase(uint8 level)
+        internal
+        pure
+        returns (uint8 count, uint256 rootAmount)
+    {
+        if (level == 0 || level > MAX_LEVEL) revert InvalidLevel(level);
+        if (level == 1) return (0, 0);
+        return (level, uint256(level) * initialEntryAmount());
+    }
+
+    /// @notice Quote a leader bonus. The caller tracks claims by member and level.
+    function leaderBonus(uint8 level, bool prelaunchLeader, bool alreadyGranted)
+        internal
+        pure
+        returns (uint8 count, uint256 gasSurplusRequired)
+    {
+        if (level == 0 || level > MAX_LEVEL) revert InvalidLevel(level);
+        if (level < 5 || !prelaunchLeader || alreadyGranted) return (0, 0);
+        count = 25;
+        gasSurplusRequired = uint256(count) * initialEntryAmount();
+    }
+
+    /// @notice For acquired positions the 9% belongs to the position owner.
+    function deductionRecipient(address member, address structuralSponsor, bool acquiredPosition)
+        internal
+        pure
+        returns (address)
+    {
+        return acquiredPosition ? member : structuralSponsor;
+    }
+
+    /// @notice Quote the N2-N12 G1 settlement after any deduction on G1.
+    function automaticPurchaseSettlement(uint8 level)
+        internal
+        pure
+        returns (uint8 count, uint256 rootAmount, uint256 memberAmount)
+    {
+        (count, rootAmount) = automaticPurchase(level);
+        if (count == 0) return (0, 0, 0);
+        memberAmount = levelDonation(level);
+        if (deductionPosition(level) == DeductionPosition.G1) {
+            (memberAmount,,) = splitDeductedGain(memberAmount);
+        }
+        memberAmount -= rootAmount;
     }
 }

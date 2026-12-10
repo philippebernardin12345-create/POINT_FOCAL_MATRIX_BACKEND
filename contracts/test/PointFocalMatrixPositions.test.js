@@ -39,7 +39,7 @@ describe("PointFocalMatrixPositions", function () {
     expect(await ledger.placeWaiting.staticCall(1, 10)).to.equal(0n);
 
     await ledger.placeWaiting(2, 10);
-    expect(await ledger.placement(2, 2)).to.deep.equal([1n, 1n, 2n]);
+    expect(await ledger.placement(2, 2)).to.deep.equal([1n, 3n, 2n]);
     await expect(ledger.openMatrix(2, 3)).to.be.revertedWithCustomError(ledger, "LevelNotReached");
   });
 

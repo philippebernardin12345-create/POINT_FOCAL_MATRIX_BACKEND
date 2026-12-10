@@ -37,6 +37,7 @@ library PointFocalMatrixRules {
     }
 
     error InvalidLevel(uint8 level);
+    error MatrixFull(uint8 level);
 
     /// @notice D1 for the requested level: x3 through N4, then x4.
     function levelDonation(uint8 level) internal pure returns (uint256 amount) {
@@ -65,6 +66,18 @@ library PointFocalMatrixRules {
         uint256 multiplier = uint256(4) ** uint256(level - 1);
         line1 = 2 * multiplier;
         line2 = 4 * multiplier;
+    }
+
+    /// @notice Map the number of occupied slots to the next one-based line and column.
+    function nextMatrixSlot(uint8 level, uint256 occupied)
+        internal
+        pure
+        returns (uint8 line, uint256 column)
+    {
+        (uint256 line1, uint256 line2) = matrixLineCapacities(level);
+        if (occupied < line1) return (1, occupied + 1);
+        if (occupied < line1 + line2) return (2, occupied - line1 + 1);
+        revert MatrixFull(level);
     }
 
     /// @notice Six N1 positions each open six descendant positions: 6 x 6 = 36.

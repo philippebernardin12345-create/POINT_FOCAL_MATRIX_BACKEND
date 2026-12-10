@@ -25,6 +25,22 @@ contract PointFocalMatrixPositionsHarness {
         ledger.recordFundedLeaderBonus(memberId, level, prelaunchLeader);
     }
 
+    function openMatrix(uint8 level, uint256 positionId) external {
+        ledger.openMatrix(level, positionId);
+    }
+
+    function placeWaiting(uint8 level, uint256 limit) external returns (uint256) {
+        return ledger.placeWaitingPositions(level, limit);
+    }
+
+    function placement(uint8 level, uint256 positionId)
+        external
+        view
+        returns (PointFocalMatrixPlacement.Slot memory)
+    {
+        return ledger.placement.queues[level].placements[positionId];
+    }
+
     function position(uint256 id)
         external
         view

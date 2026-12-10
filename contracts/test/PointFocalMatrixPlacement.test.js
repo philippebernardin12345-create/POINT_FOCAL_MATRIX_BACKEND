@@ -24,6 +24,17 @@ describe("PointFocalMatrixPlacement", function () {
     expect(await placement.placement(1, 7)).to.deep.equal([200n, 1n, 1n]);
   });
 
+  it("triggers G1 through G6 on the first six arrivals, even at a level with more slots", async function () {
+    await placement.registerMatrix(2, 900);
+    for (let index = 0; index < 6; index++) {
+      const positionId = index + 1;
+      await expect(placement.place(2, positionId))
+        .to.emit(placement, "GainTriggered").withArgs(2, 900, positionId, index);
+    }
+    await expect(placement.place(2, 7)).not.to.emit(placement, "GainTriggered");
+    expect(await placement.placement(2, 7)).to.deep.equal([900n, 1n, 7n]);
+  });
+
   it("separates levels and prevents duplicate registrations and placements", async function () {
     await expect(placement.place(1, 1)).to.be.revertedWithCustomError(placement, "NoAvailableMatrix").withArgs(1);
     await placement.registerMatrix(1, 10);

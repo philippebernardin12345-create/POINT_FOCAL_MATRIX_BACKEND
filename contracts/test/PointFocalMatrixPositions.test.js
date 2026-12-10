@@ -23,6 +23,26 @@ describe("PointFocalMatrixPositions", function () {
     expect(await ledger.position(5)).to.deep.equal([member, 2n, 1n, 1n, false]);
   });
 
+  it("queues purchases and upgrades in their own level and drains only the available batch", async function () {
+    await ledger.advance(1);
+    await ledger.settle(1, 2, 0);
+    await ledger.advance(2);
+
+    expect(await ledger.placeWaiting.staticCall(1, 10)).to.equal(0n);
+    await ledger.openMatrix(1, 1);
+    await ledger.openMatrix(2, 1);
+    await ledger.placeWaiting(1, 2);
+    expect(await ledger.placement(1, 2)).to.deep.equal([1n, 1n, 2n]);
+    expect(await ledger.placement(1, 3)).to.deep.equal([0n, 0n, 0n]);
+    await ledger.placeWaiting(1, 1);
+    expect(await ledger.placement(1, 3)).to.deep.equal([1n, 2n, 1n]);
+    expect(await ledger.placeWaiting.staticCall(1, 10)).to.equal(0n);
+
+    await ledger.placeWaiting(2, 10);
+    expect(await ledger.placement(2, 2)).to.deep.equal([1n, 1n, 2n]);
+    await expect(ledger.openMatrix(2, 3)).to.be.revertedWithCustomError(ledger, "LevelNotReached");
+  });
+
   it("counts funded leader positions once per member and level", async function () {
     await expect(ledger.fundBonus(member, 5, true)).to.be.revertedWithCustomError(ledger, "LevelNotReached");
     for (let level = 2; level <= 5; level++) await ledger.advance(1);

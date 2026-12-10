@@ -68,15 +68,16 @@ library PointFocalMatrixRules {
         line2 = 4 * multiplier;
     }
 
-    /// @notice Map the number of occupied slots to the next one-based line and column.
+    /// @notice Map occupancy at a level to the next genealogy line and column.
     function nextMatrixSlot(uint8 level, uint256 occupied)
         internal
         pure
         returns (uint8 line, uint256 column)
     {
         (uint256 line1, uint256 line2) = matrixLineCapacities(level);
-        if (occupied < line1) return (1, occupied + 1);
-        if (occupied < line1 + line2) return (2, occupied - line1 + 1);
+        uint8 firstLine = level * 2 - 1;
+        if (occupied < line1) return (firstLine, occupied + 1);
+        if (occupied < line1 + line2) return (firstLine + 1, occupied - line1 + 1);
         revert MatrixFull(level);
     }
 

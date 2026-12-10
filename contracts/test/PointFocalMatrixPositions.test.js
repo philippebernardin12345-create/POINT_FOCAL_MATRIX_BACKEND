@@ -43,6 +43,27 @@ describe("PointFocalMatrixPositions", function () {
     await expect(ledger.openMatrix(2, 3)).to.be.revertedWithCustomError(ledger, "LevelNotReached");
   });
 
+  it("places the seventh invite in a descendant matrix without changing the real sponsor", async function () {
+    const sponsor = ethers.id("sponsor");
+    await ledger.openEntry(sponsor);
+    await ledger.openMatrix(1, 1);
+    await ledger.placeWaiting(1, 2);
+    await ledger.openMatrix(1, 2);
+
+    for (let index = 1; index <= 7; index++) {
+      await ledger.openInvitedEntry(ethers.id("invite-" + index), 2);
+    }
+    await ledger.placeWaiting(1, 10);
+    expect(await ledger.placement(1, 8)).to.deep.equal([2n, 2n, 4n]);
+    expect(await ledger.placement(1, 9)).to.deep.equal([0n, 0n, 0n]);
+    expect(await ledger.placeWaiting.staticCall(1, 1)).to.equal(0n);
+
+    await ledger.openMatrix(1, 3);
+    await ledger.placeWaiting(1, 1);
+    expect(await ledger.placement(1, 9)).to.deep.equal([3n, 1n, 1n]);
+    expect(await ledger.realSponsor(9)).to.equal(sponsor);
+  });
+
   it("counts funded leader positions once per member and level", async function () {
     await expect(ledger.fundBonus(member, 5, true)).to.be.revertedWithCustomError(ledger, "LevelNotReached");
     for (let level = 2; level <= 5; level++) await ledger.advance(1);

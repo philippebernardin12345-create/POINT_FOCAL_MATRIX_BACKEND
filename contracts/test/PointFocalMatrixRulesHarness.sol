@@ -63,4 +63,22 @@ contract PointFocalMatrixRulesHarness {
             root
         );
     }
+
+    function automaticPurchaseSettlement(uint8 level)
+        external pure returns (uint8, uint256, uint256)
+    {
+        return PointFocalMatrixRules.automaticPurchaseSettlement(level);
+    }
+
+    function leaderBonus(uint8 level, bool leader, bool alreadyGranted)
+        external pure returns (uint8, uint256)
+    {
+        return PointFocalMatrixRules.leaderBonus(level, leader, alreadyGranted);
+    }
+
+    function deductionRecipient(address member, address sponsor, bool acquired)
+        external pure returns (address)
+    {
+        return PointFocalMatrixRules.deductionRecipient(member, sponsor, acquired);
+    }
 }

@@ -16,7 +16,8 @@ library PointFocalMatrixPositions {
         Entry,
         Purchase,
         Reposition,
-        LeaderBonus
+        LeaderBonus,
+        Root
     }
 
     struct Position {
@@ -53,6 +54,8 @@ library PointFocalMatrixPositions {
     error FinalLevelReached();
     error GainAlreadySettled();
     error BonusUnavailable();
+    error RootAlreadyInitialized();
+    error InvalidGainPayer();
 
     event PositionOpened(
         uint256 indexed positionId,
@@ -62,6 +65,14 @@ library PointFocalMatrixPositions {
     );
     event PositionClosedAtN12(uint256 indexed positionId);
     event PositionQueued(uint8 indexed level, uint256 indexed positionId);
+
+    /// @notice Open the first N1 matrix for the configured root, without claiming a slot.
+    function initializeRoot(Ledger storage ledger, bytes32 memberId) internal returns (uint256 positionId) {
+        if (memberId == bytes32(0)) revert InvalidMember();
+        if (ledger.lastPositionId != 0) revert RootAlreadyInitialized();
+        positionId = _open(ledger, memberId, Origin.Root, 0);
+        ledger.placement.registerMatrix(1, positionId);
+    }
 
     function openEntry(Ledger storage ledger, bytes32 memberId) internal returns (uint256) {
         if (memberId == bytes32(0)) revert InvalidMember();
@@ -125,6 +136,22 @@ library PointFocalMatrixPositions {
             waiting.head++;
             placed++;
         }
+    }
+
+    /// @notice Check the paying position against the placement that triggered this gain.
+    /// @dev The calling contract must settle the donation atomically with this record.
+    function recordPlacedGain(
+        Ledger storage ledger,
+        uint256 positionId,
+        uint8 level,
+        PointFocalMatrixRules.GainPosition gain,
+        uint256 payingPositionId
+    ) internal {
+        if (
+            payingPositionId == 0
+                || ledger.placement.queues[level].gainPayers[positionId][uint8(gain)] != payingPositionId
+        ) revert InvalidGainPayer();
+        recordSettledGain(ledger, positionId, level, gain);
     }
 
     /// @notice Record a gain after its distribution and any required root payment.
@@ -202,7 +229,7 @@ library PointFocalMatrixPositions {
         ledger.activeCount[memberId]++;
         ledger.reachedLevels[memberId] |= _levelBit(1);
         emit PositionOpened(positionId, memberId, origin, sourcePositionId);
-        _enqueue(ledger, 1, positionId);
+        if (origin != Origin.Root) _enqueue(ledger, 1, positionId);
     }
 
     function _enqueue(Ledger storage ledger, uint8 level, uint256 positionId) private {

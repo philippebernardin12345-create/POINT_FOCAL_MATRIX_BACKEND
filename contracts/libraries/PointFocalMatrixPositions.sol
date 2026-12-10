@@ -21,6 +21,8 @@ library PointFocalMatrixPositions {
 
     struct Position {
         bytes32 memberId;
+        bytes32 realSponsorId;
+        uint256 sponsorPositionId;
         uint256 sourcePositionId;
         uint8 highestLevel;
         uint8 completedLevels;
@@ -66,6 +68,19 @@ library PointFocalMatrixPositions {
         return _open(ledger, memberId, Origin.Entry, 0);
     }
 
+    /// @notice Register an invited entry and retain its real sponsor across spillover.
+    function openInvitedEntry(Ledger storage ledger, bytes32 memberId, uint256 sponsorPositionId)
+        internal
+        returns (uint256 positionId)
+    {
+        if (memberId == bytes32(0)) revert InvalidMember();
+        Position storage sponsor = _activePosition(ledger, sponsorPositionId);
+        positionId = _open(ledger, memberId, Origin.Entry, 0);
+        Position storage position = ledger.positions[positionId];
+        position.realSponsorId = sponsor.memberId;
+        position.sponsorPositionId = sponsorPositionId;
+    }
+
     /// @notice Called when the upgrade to the next level has been funded.
     function advance(Ledger storage ledger, uint256 positionId) internal {
         Position storage position = _activePosition(ledger, positionId);
@@ -98,7 +113,12 @@ library PointFocalMatrixPositions {
                 && destinations.head < destinations.matrices.length
         ) {
             uint256 positionId = waiting.positionIds[waiting.head];
-            ledger.placement.place(level, positionId);
+            uint256 sponsorPositionId = ledger.positions[positionId].sponsorPositionId;
+            if (level == 1 && sponsorPositionId != 0) {
+                if (!ledger.placement.placeInvite(positionId, sponsorPositionId)) break;
+            } else {
+                ledger.placement.place(level, positionId);
+            }
             waiting.head++;
             placed++;
         }

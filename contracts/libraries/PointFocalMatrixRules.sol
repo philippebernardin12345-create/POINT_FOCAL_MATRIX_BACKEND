@@ -7,7 +7,7 @@ pragma solidity 0.8.28;
 library PointFocalMatrixRules {
     uint8 internal constant MAX_LEVEL = 12;
 
-    uint256 internal constant BASE_D1 = 0.0018 ether;
+    uint256 internal constant N1_DONATION = 0.0018 ether;
     uint256 internal constant ENTRY_GAS_BUFFER = 0.0002 ether;
 
     enum FundingMode {
@@ -39,19 +39,19 @@ library PointFocalMatrixRules {
     error InvalidLevel(uint8 level);
     error MatrixFull(uint8 level);
 
-    /// @notice D1 for the requested level: x3 through N4, then x4.
+    /// @notice Donation amount for the requested level: x3 through N4, then x4.
     function levelDonation(uint8 level) internal pure returns (uint256 amount) {
         if (level == 0 || level > MAX_LEVEL) revert InvalidLevel(level);
 
-        amount = BASE_D1;
+        amount = N1_DONATION;
         for (uint8 i = 2; i <= level; i++) {
             amount *= (i <= 4) ? 3 : 4;
         }
     }
 
-    /// @notice Entry amount is D1 plus the separate 0.0002 BNB gas-buffer contribution.
+    /// @notice The 0.002 BNB entry is the N1 donation plus the 0.0002 BNB gas seed.
     function initialEntryAmount() internal pure returns (uint256) {
-        return BASE_D1 + ENTRY_GAS_BUFFER;
+        return N1_DONATION + ENTRY_GAS_BUFFER;
     }
 
     /// @notice Matrix capacity per level: two lines, each line grows x4 per level.
@@ -130,7 +130,7 @@ library PointFocalMatrixRules {
         gasAmount = grossAmount - memberAmount - sponsorAmount;
     }
 
-    /// @notice Selects the recipient of the one-time initial D1 refund.
+    /// @notice Selects the recipient of the one-time refund paid by N1 G1.
     /// @dev KM recipient is the actual funding sponsor, not necessarily the structural sponsor.
     function initialRefundRecipient(
         FundingMode mode,

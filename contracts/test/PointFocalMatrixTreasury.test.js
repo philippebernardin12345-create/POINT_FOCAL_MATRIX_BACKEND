@@ -106,4 +106,30 @@ describe("PointFocalMatrixTreasury", function () {
     expect(await treasury.balances(8, root.address)).to.deep.equal([0n, reserve, donation]);
     expect(await treasury.balances(8, recipient.address)).to.deep.equal([0n, reserve, 0n]);
   });
+  it("uses the N1 G6 donation to fund a reposition without taking gas from the reserve", async function () {
+    const [root, payer] = await ethers.getSigners();
+    const factory = await ethers.getContractFactory("PointFocalMatrixTreasuryHarness");
+    const treasury = await factory.deploy(ethers.id("root"));
+    const amount = ethers.parseEther("0.002");
+    const donation = ethers.parseEther("0.0018");
+    const reserve = ethers.parseEther("0.0012");
+    const recipients = {
+      member: root.address,
+      structuralSponsor: ethers.ZeroAddress,
+      fundingSponsor: ethers.ZeroAddress,
+      root: root.address,
+      acquiredPosition: false,
+      fundingMode: 0
+    };
+    for (let index = 0; index < 6; index++) {
+      await treasury.connect(payer).enter(ethers.id("reposition-payer-" + index), { value: amount });
+    }
+
+    await treasury.settle(5, 7, recipients);
+
+    expect(await treasury.balances(7, root.address)).to.deep.equal([0n, reserve, 0n]);
+    expect(await treasury.balances(8, root.address)).to.deep.equal([donation, reserve, 0n]);
+    await expect(treasury.settle(5, 7, recipients))
+      .to.be.revertedWithCustomError(treasury, "InsufficientDonationCredit");
+  });
 });

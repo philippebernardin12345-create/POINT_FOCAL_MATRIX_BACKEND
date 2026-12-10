@@ -13,6 +13,14 @@ contract PointFocalMatrixPositionsHarness {
         ledger.openEntry(memberId);
     }
 
+    function openInvitedEntry(bytes32 memberId, uint256 sponsorPositionId) external {
+        ledger.openInvitedEntry(memberId, sponsorPositionId);
+    }
+
+    function realSponsor(uint256 positionId) external view returns (bytes32) {
+        return ledger.positions[positionId].realSponsorId;
+    }
+
     function advance(uint256 positionId) external {
         ledger.advance(positionId);
     }

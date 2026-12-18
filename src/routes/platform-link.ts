@@ -572,7 +572,7 @@ platformLinkRouter.get("/payment-notifications", async (req, res) => {
     success: true,
     data: notifications.data.map((item) => ({
       ...item,
-      joinPointFocal: item.kind !== "km_sponsor" && access.data?.point_focal_app_link_active !== true,
+      joinPointFocal: (item.kind === "km_member" || item.kind === "surplus_member") && access.data?.point_focal_app_link_active !== true,
     })),
   });
 });

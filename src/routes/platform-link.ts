@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { AbiCoder, getBytes, keccak256, Signature, Wallet, ZeroAddress } from "ethers";
+import { AbiCoder, Contract, getAddress, getBytes, Interface, isAddress, JsonRpcProvider, keccak256, parseEther, Signature, toUtf8Bytes, Wallet, ZeroAddress } from "ethers";
 import { Router, type Request, type Response } from "express";
 import { createClient } from "@supabase/supabase-js";
 import { env } from "../config/env.js";
@@ -425,4 +425,154 @@ platformLinkRouter.get("/matrix-progress", async (req, res) => {
     console.error("[Matrix] Unable to load dashboard progress.");
     res.status(500).json({ success: false, code: "MATRIX_PROGRESS_FAILED" });
   }
+});
+
+const kmAuthorization = keccak256(toUtf8Bytes("POINT_FOCAL_KM_ENTRY_V1"));
+const kmEvents = new Interface(["event KMEntryPaid(address indexed km, address indexed member, bytes32 indexed memberReference)"]);
+const kmProvider = env.BNB_CHAIN_ID === 97 && env.BNB_RPC_URL ? new JsonRpcProvider(env.BNB_RPC_URL) : null;
+
+platformLinkRouter.post("/km/queue", async (req, res) => {
+  const member = await authenticateMatrixMember(req, res);
+  if (!member || !adminClient) return;
+  if (env.BNB_CHAIN_ID !== 97 || !member.sponsor_id || member.account_status !== "pending") {
+    res.status(409).json({ error: "KM_MEMBER_NOT_ELIGIBLE" });
+    return;
+  }
+  const [access, sponsor] = await Promise.all([
+    adminClient.from("member_link_access").select("matrix_km_link_active")
+      .eq("matrix_user_id", member.sponsor_id).maybeSingle(),
+    adminClient.from("member_profiles").select("wallet_address, account_status")
+      .eq("id", member.sponsor_id).maybeSingle(),
+  ]);
+  if (access.error || sponsor.error) throw new Error("Unable to check KM eligibility");
+  if (!access.data?.matrix_km_link_active || sponsor.data?.account_status !== "active" ||
+      !isAddress(member.wallet_address) || !isAddress(sponsor.data.wallet_address)) {
+    res.status(403).json({ error: "KM_SPONSOR_NOT_ELIGIBLE" });
+    return;
+  }
+  const memberReference = "0x" + createHash("sha256").update("matrix-n1:" + member.id).digest("hex");
+  const { error } = await adminClient.from("matrix_km_payments").upsert({
+    member_id: member.id,
+    km_id: member.sponsor_id,
+    member_wallet: member.wallet_address.toLowerCase(),
+    km_wallet: sponsor.data.wallet_address.toLowerCase(),
+    member_reference: memberReference,
+  }, { onConflict: "member_id", ignoreDuplicates: true });
+  if (error) throw error;
+  res.status(202).json({ success: true });
+});
+
+platformLinkRouter.get("/km/next", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const member = await authenticateMatrixMember(req, res);
+  if (!member || !adminClient) return;
+  const contractAddress = env.MATRIX_N1_TESTNET_CONTRACT;
+  const signingKey = env.MATRIX_N1_TESTNET_SIGNER_KEY;
+  if (!kmProvider || !contractAddress || !signingKey) {
+    res.status(503).json({ error: "KM_TESTNET_NOT_CONFIGURED" });
+    return;
+  }
+  const { data: next, error } = await adminClient.from("matrix_km_payments")
+    .select("id, member_wallet, km_wallet, member_reference")
+    .eq("km_id", member.id).is("confirmed_tx", null).order("id").limit(1).maybeSingle();
+  if (error) throw error;
+  if (!next) {
+    res.json({ success: true, data: null });
+    return;
+  }
+  const signer = new Wallet(signingKey);
+  const contract = new Contract(contractAddress, ["function invitationSigner() view returns (address)"], kmProvider);
+  if ((await kmProvider.getNetwork()).chainId !== 97n ||
+      getAddress(await contract.invitationSigner()) !== signer.address) {
+    throw new Error("Invalid KM Testnet signer configuration");
+  }
+  const deadline = Math.floor(Date.now() / 1000) + 600;
+  const payload = keccak256(AbiCoder.defaultAbiCoder().encode(
+    ["bytes32", "uint256", "address", "address", "bytes32", "address", "uint256"],
+    [kmAuthorization, 97, contractAddress, next.member_wallet, next.member_reference, next.km_wallet, deadline],
+  ));
+  const proof = Signature.from(await signer.signMessage(getBytes(payload)));
+  const call = new Interface(["function enterN1ByKM(address,bytes32,(uint256,uint8,bytes32,bytes32)) payable"]);
+  res.json({
+    success: true,
+    data: {
+      id: next.id,
+      address: next.member_wallet,
+      chainId: 97,
+      payment: {
+        from: next.km_wallet,
+        to: contractAddress,
+        value: "0x" + parseEther("0.002").toString(16),
+        data: call.encodeFunctionData("enterN1ByKM", [
+          next.member_wallet, next.member_reference, [deadline, proof.v, proof.r, proof.s],
+        ]),
+      },
+    },
+  });
+});
+
+platformLinkRouter.post("/km/confirm", async (req, res) => {
+  const member = await authenticateMatrixMember(req, res);
+  if (!member || !adminClient) return;
+  if (!kmProvider || !env.MATRIX_N1_TESTNET_CONTRACT) {
+    res.status(503).json({ error: "KM_TESTNET_NOT_CONFIGURED" });
+    return;
+  }
+  const id = req.body?.id;
+  const hash = req.body?.transactionHash;
+  if (!Number.isSafeInteger(id) || id < 1 || typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash)) {
+    res.status(400).json({ error: "KM_TRANSACTION_INVALID" });
+    return;
+  }
+  const { data: item, error } = await adminClient.from("matrix_km_payments")
+    .select("member_wallet, km_wallet, member_reference")
+    .eq("km_id", member.id).eq("id", id).maybeSingle();
+  if (error) throw error;
+  if (!item) {
+    res.status(404).json({ error: "KM_PAYMENT_NOT_FOUND" });
+    return;
+  }
+  if ((await kmProvider.getNetwork()).chainId !== 97n) throw new Error("Expected BSC Testnet");
+  const receipt = await kmProvider.getTransactionReceipt(hash);
+  if (!receipt || await receipt.confirmations() < 12) {
+    res.status(202).json({ success: false, pending: true });
+    return;
+  }
+  const expectedContract = getAddress(env.MATRIX_N1_TESTNET_CONTRACT);
+  const confirmed = receipt.status === 1 && receipt.to && getAddress(receipt.to) === expectedContract &&
+    receipt.from.toLowerCase() === item.km_wallet && receipt.logs.some((log) => {
+      if (getAddress(log.address) !== expectedContract) return false;
+      const event = kmEvents.parseLog(log);
+      return event?.name === "KMEntryPaid" && event.args.km.toLowerCase() === item.km_wallet &&
+        event.args.member.toLowerCase() === item.member_wallet && event.args.memberReference === item.member_reference;
+    });
+  if (!confirmed) {
+    res.status(409).json({ error: "KM_RECEIPT_DOES_NOT_MATCH" });
+    return;
+  }
+  const { data: accepted, error: writeError } = await adminClient.rpc("matrix_confirm_km_payment", {
+    p_km: member.id, p_payment: id, p_tx: hash.toLowerCase(),
+  });
+  if (writeError) throw writeError;
+  res.status(accepted ? 200 : 409).json({ success: accepted === true });
+});
+
+platformLinkRouter.get("/payment-notifications", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const member = await authenticateMatrixMember(req, res);
+  if (!member || !adminClient) return;
+  const [notifications, access] = await Promise.all([
+    adminClient.from("matrix_payment_notifications").select("id, kind, transaction_hash, created_at")
+      .eq("member_id", member.id).order("id", { ascending: false }).limit(25),
+    adminClient.from("member_link_access").select("point_focal_app_link_active")
+      .eq("matrix_user_id", member.id).maybeSingle(),
+  ]);
+  if (notifications.error || access.error) throw new Error("Unable to check payment notifications");
+  res.json({
+    success: true,
+    data: notifications.data.map((item) => ({
+      ...item,
+      joinPointFocal: item.kind !== "km_sponsor" && access.data?.point_focal_app_link_active !== true,
+    })),
+  });
 });

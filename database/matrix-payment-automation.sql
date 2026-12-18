@@ -55,3 +55,18 @@ end;
 $$;
 revoke all on function public.matrix_confirm_km_payment(uuid, bigint, text) from public, anon, authenticated;
 grant execute on function public.matrix_confirm_km_payment(uuid, bigint, text) to service_role;
+
+alter table public.matrix_payment_notifications
+  drop constraint matrix_payment_notifications_kind_check,
+  add check (kind in ('km_member', 'km_sponsor', 'surplus_member', 'surplus_root')),
+  add column email_claimed_at timestamptz,
+  add column email_sent_at timestamptz;
+grant update (email_claimed_at, email_sent_at) on public.matrix_payment_notifications to service_role;
+
+create table public.matrix_automation_cursors (
+  contract_address text primary key check (contract_address ~ '^0x[0-9a-f]{40}$'),
+  next_block bigint not null check (next_block >= 0)
+);
+alter table public.matrix_automation_cursors enable row level security;
+revoke all on public.matrix_automation_cursors from public, anon, authenticated;
+grant select, insert, update on public.matrix_automation_cursors to service_role;

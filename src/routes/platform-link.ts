@@ -483,7 +483,7 @@ platformLinkRouter.get("/km/next", async (req, res) => {
   const signer = new Wallet(signingKey);
   const contract = new Contract(contractAddress, ["function invitationSigner() view returns (address)"], kmProvider);
   if ((await kmProvider.getNetwork()).chainId !== 97n ||
-      getAddress(await contract.invitationSigner()) !== signer.address) {
+      getAddress(await contract.getFunction("invitationSigner").staticCall()) !== signer.address) {
     throw new Error("Invalid KM Testnet signer configuration");
   }
   const deadline = Math.floor(Date.now() / 1000) + 600;

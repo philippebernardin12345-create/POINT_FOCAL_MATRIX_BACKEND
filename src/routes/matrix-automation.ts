@@ -49,11 +49,11 @@ matrixAutomationRouter.get("/gas", async (req, res) => {
     const contract = new Contract(contractAddress, abi, provider);
     const [treasury, balance, reserve, period, pending]: [string, bigint, bigint, bigint, bigint] =
       await Promise.all([
-        contract.testTreasury({ blockTag }),
-        contract.gasBuffer({ blockTag }),
-        contract.gasReserve({ blockTag }),
-        contract.lastGasReportPeriod({ blockTag }),
-        contract.dailySurplusRemaining({ blockTag }),
+        contract.getFunction("testTreasury").staticCall({ blockTag }),
+        contract.getFunction("gasBuffer").staticCall({ blockTag }),
+        contract.getFunction("gasReserve").staticCall({ blockTag }),
+        contract.getFunction("lastGasReportPeriod").staticCall({ blockTag }),
+        contract.getFunction("dailySurplusRemaining").staticCall({ blockTag }),
       ]);
     const committed = reserve + pending;
     res.json({

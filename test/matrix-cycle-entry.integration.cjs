@@ -19,7 +19,7 @@ function close(server) {
   return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 }
 
-test("API entries fund the root N1-to-N2 launch without injected donations", { timeout: 120000 }, async () => {
+test("real API payments bootstrap the root and expose uncredited overlapping N1 slots", { timeout: 120000 }, async () => {
   const sourcePath = process.env.MATRIX_TEST_CONTRACT_SOURCE;
   assert.ok(sourcePath, "Set MATRIX_TEST_CONTRACT_SOURCE to the revised Matrix Solidity file");
   const filename = "Matrix.sol";
@@ -45,7 +45,7 @@ test("API entries fund the root N1-to-N2 launch without injected donations", { t
   });
   let api;
   try {
-    const [treasury, root, ...members] = await Promise.all(Array.from({ length: 7 }, (_, i) => provider.getSigner(i)));
+    const [treasury, root, ...members] = await Promise.all(Array.from({ length: 10 }, (_, i) => provider.getSigner(i)));
     const rootAddress = await root.getAddress();
     const treasuryAddress = await treasury.getAddress();
     const contract = await new ContractFactory(artifact.abi, artifact.evm.bytecode.object, treasury)
@@ -80,7 +80,7 @@ test("API entries fund the root N1-to-N2 launch without injected donations", { t
     assert.equal((await prepare(firstEntry, "local-member")).status, 403);
     assert.equal((await prepare({ ...firstEntry, referenceAccount: memberAddresses[2] }, "local-admin")).status, 409);
 
-    for (const [index, wallet] of members.entries()) {
+    for (const [index, wallet] of members.slice(0, 5).entries()) {
       const entry = { mode: "SELF", member: memberAddresses[index], sponsor: sponsors[index],
         referenceAccount: rootAddress, memberReference: id(`ROOT-G${index + 1}`) };
       const response = await prepare(entry, "local-admin");
@@ -109,6 +109,32 @@ test("API entries fund the root N1-to-N2 launch without injected donations", { t
     let credits = await contract.withdrawable(rootAddress);
     for (const member of memberAddresses) credits += await contract.withdrawable(member);
     assert.equal(balance, credits + await contract.gasBuffer());
+
+    // Both direct positions under the first member already funded the root's G3 and G4.
+    const firstMember = memberAddresses[0];
+    const [left, right] = [memberAddresses[2], memberAddresses[3]];
+    assert.equal(await contract.directChildren(firstMember), 2n);
+    assert.equal(await contract.fundedGainSlots(firstMember), 0n);
+
+    const additionalSponsors = [left, right, right];
+    for (const [index, wallet] of members.slice(5).entries()) {
+      const entry = {
+        mode: "SELF", member: memberAddresses[5 + index], sponsor: additionalSponsors[index],
+        referenceAccount: firstMember, memberReference: id(`FIRST-MEMBER-G${index + 4}`),
+      };
+      const response = await prepare(entry, "local-admin");
+      const prepared = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(prepared));
+      await (await wallet.sendTransaction({ ...prepared.transaction, gasLimit: 3500000 })).wait();
+    }
+
+    assert.equal(await contract.directChildren(firstMember), 2n);
+    assert.equal(await contract.directChildren(left), 2n);
+    assert.equal(await contract.directChildren(right), 2n);
+    assert.equal(await contract.fundedGainSlots(firstMember), 56n, "G4 to G6 are funded; G1 to G3 remain open");
+    assert.equal(await contract.upgradeReserve(firstMember, 1), parseEther("0.0018"));
+    assert.equal((await contract.laterCycles(firstMember, 2)).level, 0n);
+
   } finally {
     if (api) await close(api);
     if (auth.listening) await close(auth);

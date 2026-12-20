@@ -19,7 +19,7 @@ function close(server) {
   return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 }
 
-test("API prepares six real entries for one N1 cycle on a local chain", { timeout: 120000 }, async () => {
+test("API entries fund the root N1-to-N2 launch without injected donations", { timeout: 120000 }, async () => {
   const sourcePath = process.env.MATRIX_TEST_CONTRACT_SOURCE;
   assert.ok(sourcePath, "Set MATRIX_TEST_CONTRACT_SOURCE to the revised Matrix Solidity file");
   const filename = "Matrix.sol";
@@ -45,7 +45,7 @@ test("API prepares six real entries for one N1 cycle on a local chain", { timeou
   });
   let api;
   try {
-    const [treasury, root, ...members] = await Promise.all(Array.from({ length: 8 }, (_, i) => provider.getSigner(i)));
+    const [treasury, root, ...members] = await Promise.all(Array.from({ length: 7 }, (_, i) => provider.getSigner(i)));
     const rootAddress = await root.getAddress();
     const treasuryAddress = await treasury.getAddress();
     const contract = await new ContractFactory(artifact.abi, artifact.evm.bytecode.object, treasury)
@@ -73,7 +73,7 @@ test("API prepares six real entries for one N1 cycle on a local chain", { timeou
 
     const memberAddresses = await Promise.all(members.map(member => member.getAddress()));
     const sponsors = [rootAddress, rootAddress, memberAddresses[0], memberAddresses[0],
-      memberAddresses[1], memberAddresses[1]];
+      memberAddresses[1]];
     const firstEntry = { mode: "SELF", member: memberAddresses[0], sponsor: rootAddress,
       referenceAccount: rootAddress, memberReference: id("ROOT-G1") };
     assert.equal((await prepare(firstEntry)).status, 401);
@@ -88,22 +88,27 @@ test("API prepares six real entries for one N1 cycle on a local chain", { timeou
       assert.equal(response.status, 200, JSON.stringify(prepared));
       assert.equal(prepared.chainId, 97);
       assert.equal(BigInt(prepared.transaction.value), parseEther("0.002"));
-      await (await wallet.sendTransaction({ ...prepared.transaction, gasLimit: 1500000 })).wait();
-      assert.equal(await contract.fundedGainSlots(rootAddress), (1n << BigInt(index + 1)) - 1n);
+      await (await wallet.sendTransaction({ ...prepared.transaction, gasLimit: 3500000 })).wait();
+      if (index < 4) {
+        assert.equal(await contract.fundedGainSlots(rootAddress), (1n << BigInt(index + 1)) - 1n);
+        assert.equal(await contract.upgradeSettled(rootAddress, 1), false);
+      }
     }
 
     assert.equal(await contract.fundedGainSlots(memberAddresses[0]), 0n);
     assert.equal(await contract.fundedGainSlots(memberAddresses[1]), 0n);
-    assert.equal(await contract.upgradeReserve(rootAddress, 1), parseEther("0.0054"));
-    assert.equal(await contract.withdrawable(rootAddress), parseEther("0.005346"));
-    assert.equal(await contract.gasBuffer(), parseEther("0.001254"));
-    const balance = BigInt(await provider.send("eth_getBalance", [contractAddress, "latest"]));
-    assert.equal(balance, parseEther("0.012"));
-    assert.equal(balance, await contract.upgradeReserve(rootAddress, 1)
-      + await contract.withdrawable(rootAddress) + await contract.gasBuffer());
+    assert.equal(await contract.fundedGainSlots(rootAddress), 63n);
+    assert.equal(await contract.upgradeSettled(rootAddress, 1), true);
+    assert.equal(await contract.upgradeReserve(rootAddress, 1), 0n);
     assert.equal((await contract.laterCycles(rootAddress, 2)).level, 2n);
-    assert.equal(await contract.upgradeSettled(rootAddress, 1), false);
-    await assert.rejects(contract.settleLevelUpgrade.staticCall(rootAddress, 1), error => error.revert?.name === "NoPlacementAvailable");
+    assert.equal(await contract.fundedLevelGainSlots(rootAddress, 2), 1n);
+    assert.equal((await contract.laterCycles(rootAddress, 2)).personalCredit, parseEther("0.00086"));
+    assert.equal(await contract.nextRepositionId(), 2n);
+    const balance = BigInt(await provider.send("eth_getBalance", [contractAddress, "latest"]));
+    assert.equal(balance, parseEther("0.010"));
+    let credits = await contract.withdrawable(rootAddress);
+    for (const member of memberAddresses) credits += await contract.withdrawable(member);
+    assert.equal(balance, credits + await contract.gasBuffer());
   } finally {
     if (api) await close(api);
     if (auth.listening) await close(auth);

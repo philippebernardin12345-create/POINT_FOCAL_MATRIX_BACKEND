@@ -2,6 +2,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { env } from "./config/env.js";
+import { matrixCycleEntryRouter } from "./routes/matrix-cycle-entry.js";
 import { healthRouter } from "./routes/health.js";
 
 export const app = express();
@@ -23,6 +24,7 @@ app.get("/", (_req, res) => {
 });
 
 app.use(`${env.API_PREFIX}/health`, healthRouter);
+app.use(`${env.API_PREFIX}/matrix/entry`, matrixCycleEntryRouter);
 
 app.use((_req, res) => {
   res.status(404).json({

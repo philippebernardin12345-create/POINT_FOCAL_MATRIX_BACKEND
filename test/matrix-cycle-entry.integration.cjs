@@ -19,20 +19,20 @@ function close(server) {
   return new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 }
 
-test("real API payments bootstrap the root and expose uncredited overlapping N1 slots", { timeout: 120000 }, async () => {
+test("real API payments bootstrap the root and fill a member’s previously unpaid slots", { timeout: 120000 }, async () => {
   const sourcePath = process.env.MATRIX_TEST_CONTRACT_SOURCE;
   assert.ok(sourcePath, "Set MATRIX_TEST_CONTRACT_SOURCE to the revised Matrix Solidity file");
   const filename = "Matrix.sol";
   const compiled = JSON.parse(solc.compile(JSON.stringify({
     language: "Solidity",
     sources: { [filename]: { content: readFileSync(sourcePath, "utf8") } },
-    settings: { viaIR: true, optimizer: { enabled: true, runs: 200 }, evmVersion: "shanghai",
+    settings: { viaIR: true, optimizer: { enabled: true, runs: 1 }, evmVersion: "shanghai",
       outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } } },
   })));
   assert.deepEqual((compiled.errors ?? []).filter(item => item.severity === "error"), []);
   const artifact = compiled.contracts[filename].PointFocalMatrixTestnet;
 
-  const chain = ganache.server({ chain: { chainId: 97 }, logging: { quiet: true } });
+  const chain = ganache.server({ chain: { chainId: 97 }, wallet: { totalAccounts: 14 }, logging: { quiet: true } });
   await chain.listen(0, "127.0.0.1");
   const provider = new JsonRpcProvider(`http://127.0.0.1:${chain.address().port}`);
   provider.pollingInterval = 50;
@@ -45,7 +45,7 @@ test("real API payments bootstrap the root and expose uncredited overlapping N1 
   });
   let api;
   try {
-    const [treasury, root, ...members] = await Promise.all(Array.from({ length: 10 }, (_, i) => provider.getSigner(i)));
+    const [treasury, root, ...members] = await Promise.all(Array.from({ length: 14 }, (_, i) => provider.getSigner(i)));
     const rootAddress = await root.getAddress();
     const treasuryAddress = await treasury.getAddress();
     const contract = await new ContractFactory(artifact.abi, artifact.evm.bytecode.object, treasury)
@@ -117,7 +117,7 @@ test("real API payments bootstrap the root and expose uncredited overlapping N1 
     assert.equal(await contract.fundedGainSlots(firstMember), 0n);
 
     const additionalSponsors = [left, right, right];
-    for (const [index, wallet] of members.slice(5).entries()) {
+    for (const [index, wallet] of members.slice(5, 8).entries()) {
       const entry = {
         mode: "SELF", member: memberAddresses[5 + index], sponsor: additionalSponsors[index],
         referenceAccount: firstMember, memberReference: id(`FIRST-MEMBER-G${index + 4}`),
@@ -134,6 +134,29 @@ test("real API payments bootstrap the root and expose uncredited overlapping N1 
     assert.equal(await contract.fundedGainSlots(firstMember), 56n, "G4 to G6 are funded; G1 to G3 remain open");
     assert.equal(await contract.upgradeReserve(firstMember, 1), parseEther("0.0018"));
     assert.equal((await contract.laterCycles(firstMember, 2)).level, 0n);
+
+    for (const [index, wallet] of members.slice(8, 12).entries()) {
+      const entry = {
+        mode: "SELF", member: memberAddresses[8 + index], sponsor: right,
+        referenceAccount: index < 3 ? firstMember : left,
+        gain: index < 3 ? index + 1 : 2, memberReference: id(`REPAIR-${index}`),
+      };
+      const response = await prepare(entry, "local-admin");
+      const prepared = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(prepared));
+      await (await wallet.sendTransaction({ ...prepared.transaction, gasLimit: 3500000 })).wait();
+    }
+    assert.equal(await contract.fundedGainSlots(firstMember), 63n);
+    assert.equal(await contract.directChildren(firstMember), 2n);
+    assert.equal((await contract.laterCycles(firstMember, 2)).level, 2n);
+    assert.equal(await contract.upgradeReserve(firstMember, 1), parseEther("0.0054"));
+    assert.equal(await contract.upgradeSettled(firstMember, 1), false);
+    const duplicatePayment = await prepare({
+      mode: "SELF", member: treasuryAddress, sponsor: right, referenceAccount: firstMember,
+      gain: 1, memberReference: id("DUPLICATE-PAID-GAIN"),
+    }, "local-admin");
+    assert.equal(duplicatePayment.status, 409);
+
 
   } finally {
     if (api) await close(api);

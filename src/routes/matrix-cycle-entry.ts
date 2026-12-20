@@ -12,6 +12,7 @@ const entrySchema = z.object({
   member: address,
   sponsor: address,
   referenceAccount: address,
+  gain: z.number().int().min(1).max(6).optional(),
   memberReference: z.string().regex(/^0x[0-9a-f]{64}$/i).refine(value => !/^0x0{64}$/i.test(value)),
 }).strict().refine(entry => entry.member !== entry.sponsor);
 

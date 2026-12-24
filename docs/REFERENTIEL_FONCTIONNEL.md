@@ -26,6 +26,14 @@ une entité logique, garantie par les mécanismes de sécurité du smart contrat
 des fonds par l’administrateur.
 
 
+### 1.1 Architecture hybride sécurisée — décision adoptée le 24 décembre 2026
+
+Supabase conserve la logique fonctionnelle et les registres. Render calcule et soumet les demandes de paiement, sans autorité autonome de transfert. Le smart contrat minimal vérifie une autorisation financière indépendante de Render avant toute exécution sur BNB Smart Chain. Une compromission de Render seul ne doit pas permettre de détourner les fonds. L'administrateur ne doit pas disposer d'un retrait arbitraire, y compris indirectement par remplacement de l'opérateur.
+
+Les autorisations doivent lier le bénéficiaire, le montant, la catégorie, l'obligation financière unique, le contrat et la chaîne. Les réserves sont séparées comptablement, les ponctions obligatoires ne peuvent être contournées et une obligation ne peut être payée deux fois sous des identifiants différents. La progression reste automatique sans intervention manuelle des membres après le don initial.
+
+Le mécanisme précis d'autorisation indépendante, la gouvernance des clés, les plafonds, les procédures de récupération et les tests de sécurité restent à définir et valider. Une signature supplémentaire sans vérification indépendante des droits ne suffit pas. La conservation de fonds dans le contrat ne constitue pas à elle seule une garantie de non-garde.
+
 ## 2. Catégories de comptes
 Racine. Point de départ de toute la généalogie. Compte permanent à vie, propre parrain structurel et
 réel. La clôture d’une position ne supprime ni son compte, ni son identité, ni sa généalogie.
@@ -283,6 +291,8 @@ N1 à N12.
 
  Noms et badges des niveaux                               À implémenter
 
+
+Architecture hybride sécurisée : adoptée ; implémentation et tests non validés. Aucun déploiement Mainnet avant validation technique, financière et réglementaire.
 
 ## 23. Points à confirmer
     1. Leaders et seuils : une règle antérieure exemptait les 50 Leaders des seuils de filleuls ; la version

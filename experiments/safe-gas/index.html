@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Matrix Gaz Test</title><style>
+body{font:16px system-ui,sans-serif;max-width:520px;margin:32px auto;padding:16px;color:#17212b}button{padding:14px;width:100%;font:inherit}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:12px}small{display:block;margin:16px 0}
+</style></head><body><h1>Matrix Gaz Test</h1><p>BSC Testnet (97) uniquement. Prévisualisation sans signature ni transfert.</p><button id="preview">Connecter et préparer</button><small>Ouvrir dans le navigateur DApp du portefeuille. Si aucun fournisseur compatible n'est détecté, la connexion WalletConnect devra être ajoutée.</small><pre id="result" aria-live="polite">En attente.</pre><script type="module">
+import {previewDeployment} from './browser.mjs';
+const button=document.getElementById('preview'), result=document.getElementById('result');
+button.addEventListener('click',async()=>{
+ button.disabled=true;
+ try {
+  if(!window.ethereum?.request) throw Error('Aucun fournisseur EIP-1193 détecté. Ouvrir dans le navigateur DApp SafePal.');
+  result.textContent='Préparation en cours…';
+  const preview=await previewDeployment(window.ethereum);
+  result.textContent=JSON.stringify(preview,null,2);
+ } catch(e){result.textContent=String(e?.message??e);}
+ finally{button.disabled=false;}
+});
+</script></body></html>

@@ -1,0 +1,20 @@
+name: Safe gas browser safety test
+on:
+  push:
+    branches: [test/safe-gas-bsc97]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/safe-gas
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test browser.test.mjs

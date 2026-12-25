@@ -1,0 +1,26 @@
+name: Safe gas mobile build
+on:
+  push:
+    branches: [test/safe-gas-bsc97]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/safe-gas
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --test browser.test.mjs
+      - run: npx --yes vite@6.4.1 build --base=./
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matrix-gas-mobile-preview
+          path: experiments/safe-gas/dist
+          retention-days: 7

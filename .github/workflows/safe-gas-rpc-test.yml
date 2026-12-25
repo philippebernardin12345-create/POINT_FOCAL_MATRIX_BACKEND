@@ -1,0 +1,22 @@
+name: Safe gas RPC test
+on:
+  push:
+    branches: [test/safe-gas-bsc97]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/safe-gas
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Prepare unsigned deployment using disposable public test address
+        run: node prepare.mjs 0x000000000000000000000000000000000000dEaD

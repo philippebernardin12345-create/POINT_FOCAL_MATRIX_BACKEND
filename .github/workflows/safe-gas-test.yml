@@ -1,0 +1,22 @@
+name: Safe gas testnet smoke test
+on:
+  push:
+    branches: [test/safe-gas-bsc97]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/safe-gas
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run check
+      - run: node --input-type=module -e "import Safe from '@safe-global/protocol-kit'; if(typeof Safe.init !== 'function') throw Error('Missing Safe.init'); console.log('SDK import OK')"

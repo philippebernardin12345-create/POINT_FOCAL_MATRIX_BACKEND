@@ -1,0 +1,12 @@
+{
+  "name": "matrix-safe-gas-experiment",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check prepare.mjs"
+  },
+  "dependencies": {
+    "@safe-global/protocol-kit": "8.0.13",
+    "viem": "^2.0.0"
+  }
+}

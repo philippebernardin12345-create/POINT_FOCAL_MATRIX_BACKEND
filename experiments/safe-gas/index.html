@@ -1,13 +1,26 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Matrix Gaz Test</title><style>
 html{color-scheme:light}body{background:#fff;font:16px system-ui,sans-serif;max-width:520px;margin:32px auto;padding:16px;color:#17212b}button{padding:14px;width:100%;font:inherit;margin:8px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;color:#17212b;padding:12px}small{display:block;margin:16px 0}
-</style></head><body><h1>Matrix Gaz Test</h1><p>BSC Testnet (97) uniquement. Création d'un Safe de test, sans module de dépense.</p><button id="preview">Connecter et préparer</button><button id="deploy" disabled>Confirmer et créer le Safe de test</button><pre id="result" aria-live="polite">En attente.</pre><script type="module">
+</style></head><body><h1>Matrix Gaz Test</h1><p>BSC Testnet (97) uniquement. Création d'un Safe de test, sans module de dépense.</p><button id="preview">Connecter et préparer</button><button id="deploy" disabled>Confirmer et créer le Safe de test</button><button id="inspect">Vérifier le Safe existant (lecture seule)</button><pre id="result" aria-live="polite">En attente.</pre><script type="module">
 import {previewDeployment} from './browser.mjs';
 import {createPublicClient,http,formatEther} from 'viem';
 import {bscTestnet} from 'viem/chains';
 import Safe from '@safe-global/protocol-kit';
 const button=document.getElementById('preview'), deploy=document.getElementById('deploy'), result=document.getElementById('result');
 let prepared=null;
+document.getElementById('inspect').addEventListener('click',async()=>{
+ const address='0x1a371aB70fBc90Bb409368dad9F2CB2B8e8a1467';
+ const expected='0x020B2cb4a1b9E06fB542FF3B4fc8AB1E991aF472';
+ try{
+ const rpc=bscTestnet.rpcUrls.default.http[0];
+ const client=createPublicClient({chain:bscTestnet,transport:http(rpc,{timeout:15000})});
+ if(await client.getChainId()!==97)throw Error('Wrong RPC network');
+ if(!(await client.getBytecode({address})))throw Error('Safe absent');
+ const kit=await Safe.init({provider:rpc,safeAddress:address});
+ const owners=await kit.getOwners(), threshold=await kit.getThreshold(), modules=await kit.getModules();
+ result.textContent=JSON.stringify({chainId:97,address,owners,threshold,modules,expectedConfiguration:owners.length===1&&owners[0].toLowerCase()===expected.toLowerCase()&&threshold===1&&modules.length===0},null,2);
+ }catch(e){result.textContent=String(e?.message??e);}
+});
 button.addEventListener('click',async()=>{
  button.disabled=true;deploy.disabled=true;prepared=null;
  try {

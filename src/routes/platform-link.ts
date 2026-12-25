@@ -6,21 +6,24 @@ import { env } from "../config/env.js";
 
 export const platformLinkRouter = Router();
 
+const publishableKey = env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY;
+const secretKey = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+
 const configured = Boolean(
   env.SUPABASE_URL &&
-  env.SUPABASE_ANON_KEY &&
-  env.SUPABASE_SERVICE_ROLE_KEY &&
+  publishableKey &&
+  secretKey &&
   env.POINT_FOCAL_API_URL
 );
 
 const authClient = configured
-  ? createClient(env.SUPABASE_URL!, env.SUPABASE_ANON_KEY!, {
+  ? createClient(env.SUPABASE_URL!, publishableKey!, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
     })
   : null;
 
 const adminClient = configured
-  ? createClient(env.SUPABASE_URL!, env.SUPABASE_SERVICE_ROLE_KEY!, {
+  ? createClient(env.SUPABASE_URL!, secretKey!, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
     })
   : null;

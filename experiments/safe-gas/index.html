@@ -1,17 +1,46 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Matrix Gaz Test</title><style>
-body{font:16px system-ui,sans-serif;max-width:520px;margin:32px auto;padding:16px;color:#17212b}button{padding:14px;width:100%;font:inherit}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;padding:12px}small{display:block;margin:16px 0}
-</style></head><body><h1>Matrix Gaz Test</h1><p>BSC Testnet (97) uniquement. Prévisualisation sans signature ni transfert.</p><button id="preview">Connecter et préparer</button><small>Ouvrir dans le navigateur DApp du portefeuille. Si aucun fournisseur compatible n'est détecté, la connexion WalletConnect devra être ajoutée.</small><pre id="result" aria-live="polite">En attente.</pre><script type="module">
+html{color-scheme:light}body{background:#fff;font:16px system-ui,sans-serif;max-width:520px;margin:32px auto;padding:16px;color:#17212b}button{padding:14px;width:100%;font:inherit;margin:8px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eee;color:#17212b;padding:12px}small{display:block;margin:16px 0}
+</style></head><body><h1>Matrix Gaz Test</h1><p>BSC Testnet (97) uniquement. Création d'un Safe de test, sans module de dépense.</p><button id="preview">Connecter et préparer</button><button id="deploy" disabled>Confirmer et créer le Safe de test</button><pre id="result" aria-live="polite">En attente.</pre><script type="module">
 import {previewDeployment} from './browser.mjs';
-const button=document.getElementById('preview'), result=document.getElementById('result');
+import {createPublicClient,http,formatEther} from 'viem';
+import {bscTestnet} from 'viem/chains';
+import Safe from '@safe-global/protocol-kit';
+const button=document.getElementById('preview'), deploy=document.getElementById('deploy'), result=document.getElementById('result');
+let prepared=null;
 button.addEventListener('click',async()=>{
- button.disabled=true;
+ button.disabled=true;deploy.disabled=true;prepared=null;
  try {
-  if(!window.ethereum?.request) throw Error('Aucun fournisseur EIP-1193 détecté. Ouvrir dans le navigateur DApp SafePal.');
-  result.textContent='Préparation en cours…';
-  const preview=await previewDeployment(window.ethereum);
-  result.textContent=JSON.stringify(preview,null,2);
+  if(!window.ethereum?.request) throw Error('Ouvrir dans le navigateur DApp SafePal.');
+  prepared=await previewDeployment(window.ethereum);
+  result.textContent=JSON.stringify(prepared,null,2);
+  deploy.disabled=false;
  } catch(e){result.textContent=String(e?.message??e);}
  finally{button.disabled=false;}
+});
+deploy.addEventListener('click',async()=>{
+ if(!prepared)return;
+ button.disabled=true;deploy.disabled=true;
+ try{
+  const provider=window.ethereum;
+  const fresh=await previewDeployment(provider);
+  if(fresh.owner.toLowerCase()!==prepared.owner.toLowerCase()||fresh.predictedAddress!==prepared.predictedAddress||fresh.transaction.data!==prepared.transaction.data||fresh.transaction.to!==prepared.transaction.to)throw Error('Prévisualisation modifiée. Recommencer.');
+  if(!confirm('Créer '+fresh.predictedAddress+' sur BSC Testnet 97 ? Frais estimés : '+formatEther(BigInt(fresh.estimatedFeeWei))+' tBNB. Aucun dépôt.'))return;
+  if(BigInt(await provider.request({method:'eth_chainId'}))!==97n)throw Error('Réseau incorrect');
+  const accounts=await provider.request({method:'eth_accounts'});
+  if(accounts[0]?.toLowerCase()!==fresh.owner.toLowerCase())throw Error('Compte modifié');
+  if(BigInt(await provider.request({method:'eth_chainId'}))!==97n)throw Error('Réseau modifié');
+  const hash=await provider.request({method:'eth_sendTransaction',params:[fresh.transaction]});
+  result.textContent='Transaction envoyée : '+hash;
+  const rpc=bscTestnet.rpcUrls.default.http[0];
+  const client=createPublicClient({chain:bscTestnet,transport:http(rpc)});
+  const receipt=await client.waitForTransactionReceipt({hash,confirmations:2,timeout:120000});
+  if(receipt.status!=='success'||!(await client.getBytecode({address:fresh.predictedAddress})))throw Error('Déploiement non confirmé : '+hash);
+  const kit=await Safe.init({provider:rpc,safeAddress:fresh.predictedAddress});
+  const owners=await kit.getOwners();
+  if(owners.length!==1||owners[0].toLowerCase()!==fresh.owner.toLowerCase()||await kit.getThreshold()!==1)throw Error('Configuration propriétaire inattendue : '+hash);
+  result.textContent=JSON.stringify({status:'Safe déployé et propriétaire vérifié',chainId:97,address:fresh.predictedAddress,hash},null,2);
+ }catch(e){result.textContent+='\n'+String(e?.message??e);}
+ finally{prepared=null;button.disabled=false;}
 });
 </script></body></html>

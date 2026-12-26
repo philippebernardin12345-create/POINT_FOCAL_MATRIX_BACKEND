@@ -81,3 +81,21 @@ begin
  if private.resolve_verified_primary_wallet(a,addr) is not null then raise exception 'revoked wallet accepted'; end if;
  if has_function_privilege('authenticated','private.resolve_verified_primary_wallet(uuid,text)','EXECUTE') then raise exception 'unexpected resolver grant'; end if;
 end $$;
+
+alter table public.member_profiles add column display_name text, add column wallet_address text, add column wallet_network text, add column sponsor_id uuid;
+\ir ../web3_create_member.draft.sql
+insert into auth.users values ('00000000-0000-0000-0000-000000000003'),('00000000-0000-0000-0000-000000000004');
+do $$
+declare c uuid := '00000000-0000-0000-0000-000000000003'; d uuid := '00000000-0000-0000-0000-000000000004'; addr text := '0x'||repeat('e',40);
+begin
+ if private.create_web3_member(c,addr,'Test member','ABCDEF01') is distinct from c then raise exception 'creation failed'; end if;
+ if not exists(select 1 from public.member_profiles where id=c and account_status='pending' and sponsor_id='00000000-0000-0000-0000-000000000001') then raise exception 'profile incorrect'; end if;
+ if private.resolve_verified_primary_wallet(c,addr) is distinct from c then raise exception 'wallet mapping missing'; end if;
+ begin
+ perform private.create_web3_member(d,addr,'Duplicate','ABCDEF01');
+ raise exception 'duplicate wallet accepted';
+ exception when unique_violation then null;
+ end;
+ if exists(select 1 from public.member_profiles where id=d) or exists(select 1 from private.member_auth_identities where auth_user_id=d) then raise exception 'partial registration persisted'; end if;
+ if has_function_privilege('authenticated','private.create_web3_member(uuid,text,text,text)','EXECUTE') then raise exception 'unexpected registration grant'; end if;
+end $$;

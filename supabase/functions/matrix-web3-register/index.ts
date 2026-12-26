@@ -20,8 +20,19 @@ Deno.serve(async (req) => {
     if (error || !user) return json(401,{success:false},origin);
     // Provider identity is server-returned, not editable user metadata.
     // This is only a preliminary gate, not proof of the current session method.
-    if (!user.identities?.some(identity => identity.provider === "web3"))
-      return json(403,{success:false,code:"WEB3_IDENTITY_REQUIRED"},origin);
+    const identities = (user.identities ?? []).filter(identity => identity.provider === "web3");
+    const verified = identities.filter(identity => {
+      const data = identity.identity_data;
+      const claims = data?.custom_claims;
+      if (!claims || typeof claims !== "object") return false;
+      const address = claims.address;
+      return typeof address === "string" && /^0x[0-9a-f]{40}$/i.test(address) &&
+        claims.chain === "ethereum" && String(claims.network) === "56" &&
+        claims.domain === new URL(allowed).hostname &&
+        typeof data?.sub === "string" && data.sub.toLowerCase() === "web3:ethereum:" + address.toLowerCase();
+    });
+    if (verified.length !== 1)
+      return json(403,{success:false,code:"VERIFIED_BSC_IDENTITY_REQUIRED"},origin);
     const reader = req.body?.getReader();
     if (!reader) return json(400,{success:false},origin);
     const decoder = new TextDecoder();

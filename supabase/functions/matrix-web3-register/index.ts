@@ -18,7 +18,24 @@ Deno.serve(async (req) => {
     const client = createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
     const {data:{user},error} = await client.auth.getUser(token);
     if (error || !user) return json(401,{success:false},origin);
-    const body = await req.json();
+    // Provider identity is server-returned, not editable user metadata.
+    // This is only a preliminary gate, not proof of the current session method.
+    if (!user.identities?.some(identity => identity.provider === "web3"))
+      return json(403,{success:false,code:"WEB3_IDENTITY_REQUIRED"},origin);
+    const reader = req.body?.getReader();
+    if (!reader) return json(400,{success:false},origin);
+    const decoder = new TextDecoder();
+    let raw = "", size = 0;
+    while (true) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 8192) { await reader.cancel(); return json(413,{success:false},origin); }
+      raw += decoder.decode(value,{stream:true});
+    }
+    raw += decoder.decode();
+    const body = JSON.parse(raw);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json(400,{success:false},origin);
     if (typeof body.displayName !== "string" || !body.displayName.trim() || body.displayName.length > 80 ||
         typeof body.invitationCode !== "string" || !/^[A-F0-9]{8}$/.test(body.invitationCode) ||
         typeof body.captchaToken !== "string" || !body.captchaToken || body.captchaToken.length > 2048)

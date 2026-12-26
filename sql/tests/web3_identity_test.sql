@@ -41,3 +41,27 @@ begin
  if private.resolve_active_member('00000000-0000-0000-0000-000000000099') is not null then raise exception 'unknown identity accepted'; end if;
  if has_function_privilege('authenticated','private.resolve_active_member(uuid)','EXECUTE') then raise exception 'unexpected resolver grant'; end if;
 end $$;
+
+\ir ../web3_wallet_registry.draft.sql
+do $$
+declare a uuid := '00000000-0000-0000-0000-000000000001'; b uuid := '00000000-0000-0000-0000-000000000002';
+begin
+ update private.member_auth_identities set revoked_at=null where auth_user_id=a;
+ insert into private.member_verified_wallets(wallet_address,member_id,auth_user_id,purpose) values ('0x'||repeat('a',40),a,a,'primary'),('0x'||repeat('b',40),a,a,'backup');
+ begin
+ insert into private.member_verified_wallets(wallet_address,member_id,auth_user_id,purpose) values ('0x'||repeat('c',40),a,a,'primary');
+ raise exception 'second primary accepted';
+ exception when unique_violation then null;
+ end;
+ begin
+ insert into private.member_verified_wallets(wallet_address,member_id,auth_user_id,purpose) values ('0x'||repeat('a',40),b,b,'primary');
+ raise exception 'duplicate address accepted';
+ exception when unique_violation then null;
+ end;
+ begin
+ insert into private.member_verified_wallets(wallet_address,member_id,auth_user_id,purpose) values ('0x'||repeat('d',40),b,a,'primary');
+ raise exception 'cross member identity accepted';
+ exception when foreign_key_violation then null;
+ end;
+ if has_table_privilege('authenticated','private.member_verified_wallets','INSERT') then raise exception 'unexpected wallet grant'; end if;
+end $$;

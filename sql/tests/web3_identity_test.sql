@@ -31,3 +31,13 @@ begin
  exception when raise_exception then if sqlerrm <> 'INVALID_INVITATION' then raise; end if;
  end;
 end $$;
+
+\ir ../web3_member_resolver.draft.sql
+do $$
+begin
+ if private.resolve_active_member('00000000-0000-0000-0000-000000000001') is distinct from '00000000-0000-0000-0000-000000000001'::uuid then raise exception 'active identity failed'; end if;
+ update private.member_auth_identities set revoked_at=now() where auth_user_id='00000000-0000-0000-0000-000000000001';
+ if private.resolve_active_member('00000000-0000-0000-0000-000000000001') is not null then raise exception 'revoked identity accepted'; end if;
+ if private.resolve_active_member('00000000-0000-0000-0000-000000000099') is not null then raise exception 'unknown identity accepted'; end if;
+ if has_function_privilege('authenticated','private.resolve_active_member(uuid)','EXECUTE') then raise exception 'unexpected resolver grant'; end if;
+end $$;

@@ -65,3 +65,19 @@ begin
  end;
  if has_table_privilege('authenticated','private.member_verified_wallets','INSERT') then raise exception 'unexpected wallet grant'; end if;
 end $$;
+
+\ir ../web3_verified_wallet_resolver.draft.sql
+do $$
+declare a uuid := '00000000-0000-0000-0000-000000000001'; b uuid := '00000000-0000-0000-0000-000000000002'; addr text := '0x'||repeat('a',40);
+begin
+ if private.resolve_verified_primary_wallet(a,addr) is distinct from a then raise exception 'primary resolution failed'; end if;
+ if private.resolve_verified_primary_wallet(b,addr) is not null then raise exception 'foreign identity accepted'; end if;
+ if private.resolve_verified_primary_wallet(a,'0x'||repeat('b',40)) is not null then raise exception 'backup accepted as primary'; end if;
+ if private.resolve_verified_primary_wallet(a,'0x'||repeat('f',40)) is not null then raise exception 'unknown address accepted'; end if;
+ update private.member_auth_identities set revoked_at=now() where auth_user_id=a;
+ if private.resolve_verified_primary_wallet(a,addr) is not null then raise exception 'revoked identity accepted'; end if;
+ update private.member_auth_identities set revoked_at=null where auth_user_id=a;
+ update private.member_verified_wallets set revoked_at=now() where wallet_address=addr;
+ if private.resolve_verified_primary_wallet(a,addr) is not null then raise exception 'revoked wallet accepted'; end if;
+ if has_function_privilege('authenticated','private.resolve_verified_primary_wallet(uuid,text)','EXECUTE') then raise exception 'unexpected resolver grant'; end if;
+end $$;

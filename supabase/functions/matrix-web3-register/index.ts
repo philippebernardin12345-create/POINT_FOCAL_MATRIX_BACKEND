@@ -1,6 +1,6 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.120.0";
 const json = (status: number, body: unknown, origin: string) => new Response(JSON.stringify(body), {
-  status, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": origin, "Vary": "Origin", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS" }
+  status, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": origin, "Vary": "Origin", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-retry-count, traceparent, tracestate, baggage", "Access-Control-Allow-Methods": "POST, OPTIONS" }
 });
 Deno.serve(async (req) => {
   const origin = req.headers.get("origin") ?? "";
@@ -57,9 +57,23 @@ Deno.serve(async (req) => {
     const result = await response.json();
     if (!response.ok || result.success !== true || result.hostname !== new URL(allowed).hostname || result.action !== "matrix_register")
       return json(403,{success:false},origin);
-    // Intentionally fail closed until verified Web3 identity extraction,
-    // rate limiting and atomic profile creation are implemented and tested.
-    return json(503,{success:false,code:"WEB3_REGISTRATION_NOT_ENABLED"},origin);
+    const {data: claimsData,error: claimsError} = await client.auth.getClaims(token);
+    const claims = claimsData?.claims;
+    const sid = claims?.session_id;
+    if (claimsError || claims?.sub !== user.id || typeof sid !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(sid))
+      return json(401,{success:false,code:"INVALID_WEB3_SESSION"},origin);
+    const serverKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!serverKey) return json(503,{success:false,code:"SERVER_NOT_CONFIGURED"},origin);
+    const server = createClient(url,serverKey,{auth:{persistSession:false,autoRefreshToken:false}});
+    const {data:memberId,error:registrationError} = await server.rpc("matrix_register_verified_test",{p_user:user.id,p_session:sid,p_name:body.displayName.trim(),p_invitation:body.invitationCode});
+    if (registrationError) {
+      const code = registrationError.message;
+      if (code === "IDENTITY_ALREADY_REGISTERED") return json(409,{success:false,code},origin);
+      if (code === "INVALID_INVITATION") return json(400,{success:false,code},origin);
+      if (code === "INVALID_WEB3_SESSION" || code === "INVALID_WEB3_IDENTITY") return json(403,{success:false,code},origin);
+      return json(500,{success:false,code:"REGISTRATION_FAILED"},origin);
+    }
+    return json(200,{success:true,memberId},origin);
   } catch {
     return json(400,{success:false},origin);
   }

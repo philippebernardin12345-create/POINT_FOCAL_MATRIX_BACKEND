@@ -1,9 +1,11 @@
 -- Draft; no legacy wallet is automatically trusted or imported.
 begin;
+alter table private.member_auth_identities add constraint member_auth_identity_pair_unique unique (auth_user_id, member_id);
 create table private.member_verified_wallets (
  wallet_address text primary key check (wallet_address ~ '^0x[0-9a-f]{40}$'),
  member_id uuid not null references public.member_profiles(id) on delete restrict,
- auth_user_id uuid not null references private.member_auth_identities(auth_user_id) on delete restrict,
+ auth_user_id uuid not null,
+ foreign key (auth_user_id, member_id) references private.member_auth_identities(auth_user_id, member_id) on delete restrict,
  purpose text not null check (purpose in ('primary','backup')),
  verified_at timestamptz not null default now(),
  revoked_at timestamptz,

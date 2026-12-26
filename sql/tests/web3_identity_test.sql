@@ -99,3 +99,20 @@ begin
  if exists(select 1 from public.member_profiles where id=d) or exists(select 1 from private.member_auth_identities where auth_user_id=d) then raise exception 'partial registration persisted'; end if;
  if has_function_privilege('authenticated','private.create_web3_member(uuid,text,text,text)','EXECUTE') then raise exception 'unexpected registration grant'; end if;
 end $$;
+
+alter table auth.users add column raw_app_meta_data jsonb;
+create table private.legacy_trigger_calls(id uuid primary key);
+create function private.create_member_profile() returns trigger language plpgsql as $$
+begin insert into private.legacy_trigger_calls values(new.id); return new; end $$;
+create trigger on_auth_user_created_member_profile after insert on auth.users for each row execute function private.create_member_profile();
+\ir ../web3_auth_trigger.draft.sql
+insert into auth.users(id,raw_app_meta_data) values
+('00000000-0000-0000-0000-000000000005','{"provider":"web3"}'),
+('00000000-0000-0000-0000-000000000006','{"provider":"email"}'),
+('00000000-0000-0000-0000-000000000007',null);
+do $$
+begin
+ if exists(select 1 from private.legacy_trigger_calls where id='00000000-0000-0000-0000-000000000005') then raise exception 'Web3 incorrectly routed to legacy'; end if;
+ if (select count(*) from private.legacy_trigger_calls) <> 2 then raise exception 'legacy routing failed'; end if;
+ if exists(select 1 from public.member_profiles where id='00000000-0000-0000-0000-000000000005') then raise exception 'premature profile'; end if;
+end $$;

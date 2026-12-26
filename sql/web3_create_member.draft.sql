@@ -14,7 +14,7 @@ begin
  if exists(select 1 from private.member_auth_identities where auth_user_id=auth_id) or exists(select 1 from public.member_profiles where id=auth_id) then
  raise exception 'IDENTITY_ALREADY_REGISTERED';
  end if;
- select r.sponsor_id,r.root_user_id into strict sponsor,root_id from private.resolve_web3_invitation(invitation) r;
+ select r.sponsor_id,r.root_id into strict sponsor,root_id from private.resolve_web3_invitation(invitation) r;
  code := upper(substr(replace(pg_catalog.gen_random_uuid()::text,'-',''),1,8));
  insert into public.member_profiles(id,member_code,display_name,wallet_address,wallet_network,sponsor_id,root_user_id,account_status)
  values(auth_id,code,trim(member_name),address,'BEP-20',sponsor,root_id,'pending');

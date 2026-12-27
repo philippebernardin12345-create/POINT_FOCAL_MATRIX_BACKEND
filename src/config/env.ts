@@ -7,7 +7,14 @@ const envSchema = z.object({
   API_PREFIX: z.string().default("/api"),
   FRONTEND_ORIGIN: z.string().url().default("http://localhost:5173"),
   BNB_CHAIN_ID: z.coerce.number().int().default(56),
-  BNB_RPC_URL: z.string().url().optional().or(z.literal(""))
+  BNB_RPC_URL: z.string().url().optional().or(z.literal("")),
+  SUPABASE_URL: z.string().url().optional().or(z.literal("")),
+  SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional().or(z.literal("")),
+  SUPABASE_SECRET_KEY: z.string().min(1).optional().or(z.literal("")),
+  SUPABASE_ANON_KEY: z.string().min(1).optional().or(z.literal("")),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional().or(z.literal("")),
+  POINT_FOCAL_LINK_HANDOFF_SECRET: z.string().min(32).optional(),
+  POINT_FOCAL_API_URL: z.string().url().default("https://point-focal.onrender.com/api")
 });
 
 const parsed = envSchema.safeParse(process.env);

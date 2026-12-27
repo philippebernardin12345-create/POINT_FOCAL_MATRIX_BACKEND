@@ -4,6 +4,8 @@ import helmet from "helmet";
 import { env } from "./config/env.js";
 import { healthRouter } from "./routes/health.js";
 
+import { platformLinkRouter } from "./routes/platform-link.js";
+
 export const app = express();
 
 app.disable("x-powered-by");
@@ -23,6 +25,7 @@ app.get("/", (_req, res) => {
 });
 
 app.use(`${env.API_PREFIX}/health`, healthRouter);
+app.use(`${env.API_PREFIX}/platform-link`, platformLinkRouter);
 
 app.get(`${env.API_PREFIX}/me`, async (req, res) => {
   res.set("Cache-Control", "no-store");

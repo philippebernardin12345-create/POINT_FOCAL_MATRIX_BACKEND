@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
     const body = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) return json(400,{success:false},origin);
     if (typeof body.displayName !== "string" || !body.displayName.trim() || body.displayName.length > 80 ||
-        typeof body.invitationCode !== "string" || !/^[A-F0-9]{8}$/.test(body.invitationCode) ||
+        typeof body.invitationCode !== "string" || !(/^[A-F0-9]{8}$/.test(body.invitationCode) || /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(body.invitationCode)) ||
         typeof body.captchaToken !== "string" || !body.captchaToken || body.captchaToken.length > 2048)
       return json(400,{success:false},origin);
     const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {

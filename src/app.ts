@@ -24,6 +24,38 @@ app.get("/", (_req, res) => {
 
 app.use(`${env.API_PREFIX}/health`, healthRouter);
 
+app.get(`${env.API_PREFIX}/me`, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const authorization = req.get("Authorization");
+  if (!authorization || !/^Bearer [^\s]+$/.test(authorization)) {
+    res.status(401).json({ success: false, error: "AUTH_REQUIRED" }); return;
+  }
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key || !key.startsWith("sb_publishable_")) {
+    res.status(503).json({ success: false, error: "SERVICE_NOT_CONFIGURED" }); return;
+  }
+  try {
+    const base = new URL(url);
+    if (base.protocol !== "https:") throw new Error("Invalid configuration");
+    const headers = { apikey: key, Authorization: authorization };
+    const auth = await fetch(new URL("/auth/v1/user", base), { headers, signal: AbortSignal.timeout(8000) });
+    if (!auth.ok) { res.status(auth.status === 401 || auth.status === 403 ? 401 : 503).json({ success: false, error: "SESSION_VERIFICATION_FAILED" }); return; }
+    const user = await auth.json() as { id?: string };
+    if (!user.id || !/^[0-9a-f-]{36}$/i.test(user.id)) { res.status(401).json({ success: false, error: "INVALID_SESSION" }); return; }
+    const endpoint = new URL("/rest/v1/member_profiles", base);
+    endpoint.searchParams.set("id", "eq." + user.id);
+    endpoint.searchParams.set("select", "display_name,member_code,account_status");
+    const profile = await fetch(endpoint, { headers, signal: AbortSignal.timeout(8000) });
+    if (!profile.ok) { res.status(503).json({ success: false, error: "PROFILE_UNAVAILABLE" }); return; }
+    const rows = await profile.json() as unknown[];
+    if (!Array.isArray(rows) || rows.length !== 1) { res.status(404).json({ success: false, error: "PROFILE_NOT_FOUND" }); return; }
+    res.json({ success: true, profile: rows[0] });
+  } catch {
+    res.status(503).json({ success: false, error: "SERVICE_UNAVAILABLE" });
+  }
+});
+
 app.use((_req, res) => {
   res.status(404).json({
     success: false,

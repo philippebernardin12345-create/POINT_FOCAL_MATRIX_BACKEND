@@ -1,0 +1,20 @@
+name: Backend checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [secure-profile-api]
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install
+      - run: npm run typecheck
+      - run: npm run build

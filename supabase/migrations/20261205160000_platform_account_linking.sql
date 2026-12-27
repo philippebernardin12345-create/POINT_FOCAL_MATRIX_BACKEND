@@ -174,3 +174,93 @@ revoke all on public.member_link_access from public, anon, authenticated;
 grant select on public.member_profiles to service_role;
 grant select on public.member_link_access to service_role;
 
+
+CREATE OR REPLACE FUNCTION private.create_member_profile()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  generated_code text;
+  resolved_sponsor_id uuid;
+  resolved_root_id uuid;
+  supplied_sponsor_code text;
+  supplied_wallet_address text;
+  supplied_km_code text;
+  supplied_wallet_network text;
+begin
+  supplied_wallet_address := trim(coalesce(new.raw_user_meta_data ->> 'wallet_address', ''));
+  if supplied_wallet_address !~ '^0x[0-9A-Fa-f]{40}$' then
+    raise exception 'INVALID_BEP20_WALLET_ADDRESS';
+  end if;
+
+  supplied_wallet_network := coalesce(new.raw_user_meta_data ->> 'wallet_network', 'BEP-20');
+  if supplied_wallet_network <> 'BEP-20' then
+    raise exception 'INVALID_WALLET_NETWORK';
+  end if;
+
+  supplied_sponsor_code := upper(trim(coalesce(new.raw_user_meta_data ->> 'sponsor_code', '')));
+
+  supplied_km_code := lower(trim(coalesce(new.raw_user_meta_data ->> 'matrix_km_code', '')));
+
+  if supplied_km_code <> '' then
+    if supplied_sponsor_code <> '' or supplied_km_code !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then
+      raise exception 'INVALID_MATRIX_KM_CODE';
+    end if;
+    select p.id, coalesce(p.root_user_id, p.id)
+      into resolved_sponsor_id, resolved_root_id
+    from public.platform_account_links pal
+    join public.member_profiles p on p.id = pal.matrix_user_id
+    where pal.matrix_km_code = supplied_km_code::uuid and pal.link_status = 'verified' and p.account_status <> 'suspended';
+
+    if resolved_sponsor_id is null then
+      raise exception 'INVALID_MATRIX_KM_CODE';
+    end if;
+  elsif supplied_sponsor_code <> '' then
+    select p.id, coalesce(p.root_user_id, p.id)
+      into resolved_sponsor_id, resolved_root_id
+    from public.member_profiles p
+    where p.member_code = supplied_sponsor_code and p.account_status <> 'suspended'
+    for update;
+
+    if resolved_sponsor_id is null then
+      raise exception 'INVALID_SPONSOR_CODE';
+    end if;
+
+    if exists (
+      select 1 from public.platform_account_links pal
+      where pal.matrix_user_id = resolved_sponsor_id and (pal.matrix_ordinary_link_revoked or pal.link_status in ('verified', 'suspended'))
+    ) then
+      raise exception 'MATRIX_ORDINARY_LINK_INACTIVE';
+    end if;
+  else
+    raise exception 'MATRIX_INVITATION_REQUIRED';
+  end if;
+
+  loop
+    generated_code := upper(substr(encode(extensions.gen_random_bytes(5), 'hex'), 1, 8));
+    exit when not exists (
+      select 1 from public.member_profiles p where p.member_code = generated_code
+    );
+  end loop;
+
+  insert into public.member_profiles (
+    id, member_code, display_name, wallet_address, wallet_network, sponsor_id, root_user_id
+  )
+  values (
+    new.id,
+    generated_code,
+    nullif(trim(coalesce(new.raw_user_meta_data ->> 'display_name', '')), ''),
+    supplied_wallet_address,
+    supplied_wallet_network,
+    resolved_sponsor_id,
+    resolved_root_id
+  );
+
+
+  return new;
+end;
+$function$;
+
+revoke all on function private.create_member_profile() from public, anon, authenticated;

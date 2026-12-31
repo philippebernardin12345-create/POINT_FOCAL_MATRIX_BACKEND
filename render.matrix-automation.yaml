@@ -1,0 +1,37 @@
+services:
+  - type: cron
+    name: point-focal-matrix-testnet-gas
+    runtime: node
+    schedule: "0 23 * * *"
+    buildCommand: npm install
+    startCommand: node scripts/matrix-gas-daily.mjs
+    envVars:
+      - key: BNB_RPC_URL
+        sync: false
+      - key: MATRIX_N1_TESTNET_CONTRACT
+        sync: false
+      - key: MATRIX_TEST_TREASURY_KEY
+        sync: false
+  - type: cron
+    name: point-focal-matrix-testnet-notifications
+    runtime: node
+    schedule: "*/5 * * * *"
+    buildCommand: npm install
+    startCommand: node scripts/matrix-payment-notifications.mjs
+    envVars:
+      - key: BNB_RPC_URL
+        sync: false
+      - key: MATRIX_N1_TESTNET_CONTRACT
+        sync: false
+      - key: MATRIX_TESTNET_DEPLOYMENT_BLOCK
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: MATRIX_PAYMENT_EMAILS_ENABLED
+        value: "false"
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MATRIX_PAYMENT_EMAIL_FROM
+        sync: false
